@@ -34,6 +34,7 @@ EVERY_RUN_OVERRIDES = [
     "+actor_rollout_ref.rollout.checkpoint_engine.engine_kwargs.nccl.rollout_dtype=${actor_rollout_ref.rollout.dtype}",
     "+actor_rollout_ref.rollout.checkpoint_engine.engine_kwargs.nccl.fp32_modules=${actor_rollout_ref.rollout.fp32_modules}",
     "+trainer.v1.sampler.max_inflight_sessions=null",
+    "+trainer.v1.sampler.refill_during_update=false",
     "actor_rollout_ref.actor.fsdp_config._target_=pear.trainer.config.PearFSDPEngineConfig",
     "+actor_rollout_ref.actor.fsdp_config.kernels=null",
     "+actor_rollout_ref.actor.fsdp_config.use_gpu_backend=false",
@@ -68,6 +69,7 @@ EVERY_RUN_OVERRIDES = [
     # the run's directory, which a recipe gives, and the workers' paths the config takes from it
     "+run_dir='???'",
     "+run_sizes={sessions_per_replica: null, seqs_per_session: 2, seqs_per_agent_worker: 8}",
+    "+agent_loop_node_resource=null",
     "+ray_kwargs.ray_init.runtime_env.env_vars.WANDB_DIR=${run_dir}",
     "+ray_kwargs.ray_init.runtime_env.env_vars.PEAR_LOG_DIR=${run_dir}/sim",
     "+ray_kwargs.ray_init.runtime_env.env_vars.TENSORBOARD_DIR=${run_dir}/tensorboard",
@@ -114,6 +116,14 @@ TRAINING_OVERRIDES = [
     "trainer.test_freq=-1",
     "trainer.save_freq=1",
     "trainer.max_actor_ckpt_to_keep=2",
+    "+thinking_allowance.scale=0",
+    "+thinking_allowance.first_turn=3500",
+    "+thinking_allowance.later_turns=1000",
+    "+thinking_allowance.think_end='</think>'",
+    "+keep_best.enable=False",
+    "+keep_best.window=5",
+    "+actor_update_chunks=1",
+    "+trainer.save_transfer_queue=True",
     "trainer.v1.separate_async.num_warmup_batches=0",
 ]
 # What pear/configs/embodied.yaml adds for an evaluation; the step of the evaluated checkpoint, which the config
@@ -127,6 +137,7 @@ EVALUATION_OVERRIDES = [
     "trainer.total_epochs=1",
     "+transfer_queue.backend.SimpleStorage.required_node_resource=rollout",
     "+trainer.eval_step=7",
+    "+trainer.eval_submit_until=null",
 ]
 # the part of a run's config its runner reads
 RUN_CONFIG = {"transfer_queue": {"enable": False}, "actor_rollout_ref": {"rollout": {"name": "vllm"}}}

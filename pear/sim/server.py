@@ -31,7 +31,8 @@ class ProcessState(Enum):
 
 class Server:
     """A Ray actor that runs the simulator processes its env class sets up and lends them out: a stateless env's for one
-    call at a time (rollout), a stateful env's for one episode each, from its open to its close."""
+    call at a time (rollout), a stateful env's for one episode each, from its open to its close. With the config's
+    process_max_calls a stateless env's process is started again after that many calls."""
 
     ROLLOUT_ATTEMPT_N = 2  # a stateless call whose process ended or hung is made once more, in another process
     FIRST_START_ATTEMPT_N = 3  # a process that ends in its first start this many times in a row means a broken setup
@@ -43,6 +44,9 @@ class Server:
         self.name = f"{socket.gethostname()}-{os.getpid()}"  # the run's servers share a log_dir: host and pid name it
         self.log_dir = Path(str(config["log_dir"])) / self.name  # its own log and its processes'
         self.log_dir.mkdir(parents=True, exist_ok=True)
+        # a stateless env's process is started again after this many calls (0: never): the memory a simulator keeps of
+        # the scenes it built and closed grows with them (MuJoCo's, about 1 MB a call)
+        self.max_call_n = int(config.get("process_max_calls") or 0)
 
         # the processes, their states and the episode of each stateful one in use: each process's daemon (a thread)
         # keeps it running (starts it, releases it once past its start and, once it ended and nothing uses it, starts it
@@ -55,6 +59,7 @@ class Server:
         self.state_condition = threading.Condition()  # a process's daemon waits on it until nothing uses the process
         self.start_permits = threading.Semaphore(max_concurrent_start_n)  # each held from a start to its ready message
         self.call_threads = ThreadPoolExecutor(max_workers=len(self.processes))  # the calls' blocking waits
+        self.call_ns = [0] * len(self.processes)  # the stateless calls each process answered since its start
 
         # a process dies with the thread that started it (die_with_parent): its daemon, which lives as long as the
         # server and resolves the process's first start
@@ -88,7 +93,7 @@ class Server:
             except EpisodeLost as exc:  # its process ended or hung: its daemon starts it again
                 last_error = exc
                 continue
-            self._release(index)
+            self._release_after_call(index)
             return reply
 
         raise RuntimeError(f"the simulator process failed {self.ROLLOUT_ATTEMPT_N} times in a row: {last_error}")
@@ -122,6 +127,7 @@ class Server:
             # a start, then the wait for its end, again and again: a process is started anew each time it ended
             while True:
                 with self.start_permits:
+                    self.call_ns[index] = 0
                     process.start()
                     try:
                         is_ready = process.wait_ready(self.env_class.START_TIMEOUT_S)
@@ -188,6 +194,15 @@ class Server:
             self.states[index] = ProcessState.IDLE
             self.state_condition.notify_all()  # its daemon, if it ended meanwhile
         self.idle_indices.put(index)
+
+    def _release_after_call(self, index: int) -> None:
+        """Releases process ``index`` after a stateless call, or restarts it once it answered max_call_n of them."""
+        self.call_ns[index] += 1
+        if self.max_call_n and self.call_ns[index] >= self.max_call_n:
+            self.log(f"{self.processes[index].name} restarted after {self.call_ns[index]} calls (process_max_calls)")
+            self._restart(index)
+        else:
+            self._release(index)
 
     def _restart(self, index: int) -> None:
         """Restarts process ``index``: closes its pipe, which ends it (one that crashed or was killed ended already),

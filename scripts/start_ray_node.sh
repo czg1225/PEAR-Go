@@ -5,6 +5,7 @@
 #   bash scripts/start_ray_node.sh trainer                   # the first machine: a trainer machine and the Ray head
 #   bash scripts/start_ray_node.sh trainer <head ip>:6379    # the other trainer machines
 #   bash scripts/start_ray_node.sh rollout <head ip>:6379    # the vLLM replicas and LIBERO's simulators
+#   bash scripts/start_ray_node.sh single                    # a run on one machine: trainer, rollout and the head
 #   bash scripts/start_ray_node.sh robodojo <head ip>:6379   # a RoboDojo simulator machine
 #   bash scripts/start_ray_node.sh robolab <head ip>:6379    # a RoboLab simulator machine
 # Start it from a clean shell: a Conda base's compiler variables and library paths would reach the simulators. On a
@@ -14,7 +15,7 @@ set -euo pipefail
 
 # resolved: the container of a RoboDojo machine mounts the repository at its resolved path
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
-ROLE=${1:?trainer | rollout | robodojo | robolab}
+ROLE=${1:?trainer | rollout | single | robodojo | robolab}
 HEAD_ADDRESS=${2:-} # none: this machine is the head
 cd "$ROOT"
 
@@ -30,6 +31,11 @@ LIBERO_SERVERS_PER_NODE=${LIBERO_SERVERS_PER_NODE:-16}
 # shared memory next to the replicas' LMCache tiers and TransferQueue's storage units, so not Ray's default (up to
 # 30% of RAM)
 OBJECT_STORE_GB=${OBJECT_STORE_GB:-64}
+# the address the other machines reach this one at; none: the one Ray finds (for a machine with several networks)
+NODE_IP=${NODE_IP:-}
+# more Ray resources of a trainer, rollout or single machine, as JSON members (e.g. '"bulk_memory": 1'): a run places
+# its processes on the machines that offer one (agent_loop_node_resource, TransferQueue's required_node_resource)
+EXTRA_RESOURCES=${EXTRA_RESOURCES:-}
 # ---- end user-adjustable ----
 
 # owner-only (mode 700) when this script makes it; one that exists keeps its mode
@@ -48,7 +54,7 @@ SIM_OBJECT_STORE_GB=8
 MIN_WORKER_PORT=3000
 MAX_WORKER_PORT=5999
 
-# A trainer or rollout machine: the GPU processes' variables, the role as a Ray resource, the workers' ports.
+# A trainer, rollout or single machine: the GPU processes' variables, the role as a Ray resource, the workers' ports.
 configure_gpu_machine() {
   local first_ephemeral_port
   # shellcheck source=gpu_process_variables.sh
@@ -57,6 +63,14 @@ configure_gpu_machine() {
   RESOURCES="{\"$ROLE\": $GPU_N}"
   if [ "$ROLE" = rollout ]; then
     RESOURCES="{\"rollout\": $GPU_N, \"libero\": $LIBERO_SERVERS_PER_NODE}"
+  fi
+  # both roles on one machine (GPU=b200): verl places the actor's and the replicas' pools on its GPUs, which leaves
+  # the replicas the GPUs the actor does not take
+  if [ "$ROLE" = single ]; then
+    RESOURCES="{\"trainer\": $GPU_N, \"rollout\": $GPU_N, \"libero\": $LIBERO_SERVERS_PER_NODE}"
+  fi
+  if [ -n "$EXTRA_RESOURCES" ]; then
+    RESOURCES="${RESOURCES%\}}, $EXTRA_RESOURCES}"
   fi
   # Ray's workers bind ports 10002-19999 by default, which the ephemeral range can cover: a port picked with bind(0),
   # as verl's TCPStore master port, could then go to a worker that starts before the store binds it.
@@ -147,7 +161,7 @@ configure_simulator_processes() {
 }
 
 case "$ROLE" in
-  trainer | rollout)
+  trainer | rollout | single)
     configure_gpu_machine
     ;;
   robodojo)
@@ -159,7 +173,7 @@ case "$ROLE" in
     configure_simulator_processes
     ;;
   *)
-    echo "unknown role $ROLE (trainer | rollout | robodojo | robolab)"
+    echo "unknown role $ROLE (trainer | rollout | single | robodojo | robolab)"
     exit 1
     ;;
 esac
@@ -169,6 +183,9 @@ esac
 CONNECT_ARGS=(--head --port="$PORT" --include-dashboard=false)
 if [ -n "$HEAD_ADDRESS" ]; then
   CONNECT_ARGS=(--address="$HEAD_ADDRESS")
+fi
+if [ -n "$NODE_IP" ]; then
+  CONNECT_ARGS+=(--node-ip-address="$NODE_IP")
 fi
 mkdir -p "$RAY_TMPDIR"
 PYTHONPATH=$RAY_PYTHONPATH exec "$RAY" start --block --disable-usage-stats \

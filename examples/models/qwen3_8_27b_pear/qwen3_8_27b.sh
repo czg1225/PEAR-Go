@@ -4,6 +4,7 @@
 # and its actor's on the GPU (MODEL_ROLLOUT_ARGS, MODEL_TRAINING_ARGS), a plain vLLM server's (MODEL_SERVER_ARGS), the
 # modules verl imports for it (MODEL_MODULES), the sizes its own arithmetic needs (GPUS_PER_NODE, TP and
 # SESSIONS_PER_REPLICA; a TP or SESSIONS_PER_REPLICA the recipe set wins) and model_image_tokens.
+# A recipe may also set REPLICA_GPU_MEMORY, BULK_MEMORY_RESOURCE and, on B200, GPUS_PER_NODE (below).
 
 # the base model on the Hugging Face Hub and its revision, which scripts/download_model.sh downloads
 MODEL_REPO=Qwen/Qwen3.8-27B
@@ -72,14 +73,43 @@ configure_h100() {
   TQ_NODE_RESOURCE=trainer
 }
 
+# 8 x B200 180GB per machine. A node of the recipes' arithmetic is half of one, 4 GPUs, so one machine holds a whole
+# run: 4 GPUs for the actor and 4 for the replicas, the machine started as `single` (scripts/start_ray_node.sh),
+# TRAINER_NNODES=1 and ROLLOUT_NNODES=1. A second machine, started as `rollout`, adds 8 GPUs of replicas:
+# ROLLOUT_NNODES=3. An evaluation, whose machines only serve replicas, sets GPUS_PER_NODE to all of a machine's GPUs.
+# As on GB300, whose datacenter Blackwell kernels it runs: TP2 replicas on vLLM's own prefix cache, the actor as FSDP 4
+# x Ulysses SP 4 with FlashAttention-4, one SP group of the 4 GPUs.
+configure_b200() {
+  GPUS_PER_NODE=${GPUS_PER_NODE:-4}
+  TP=${TP:-2}
+  TRTLLM_ARGS=("+actor_rollout_ref.rollout.engine_kwargs.vllm.attention_config={use_trtllm_attention: true}")
+  LMCACHE_ARGS=("+actor_rollout_ref.rollout.custom.lmcache={enable: false}")
+  SP=4
+  FSDP_SIZE=4
+  ATTN_IMPL=flash_attention_4
+  RETAIN_ATTN=true
+  # dynamic micro-batch cap per GPU: x SP 4 = 132k tokens, or one maximum-length trajectory per SP group if that is more
+  TOK_PER_GPU=$(((MAX_MODEL_LEN + SP - 1) / SP))
+  if [ "$TOK_PER_GPU" -lt 33024 ]; then
+    TOK_PER_GPU=33024
+  fi
+  ACTIVATION_OFFLOAD_ARGS=()
+  # TransferQueue's storage units in the host memory of the machines with replicas: the one machine, or both
+  TQ_NODE_RESOURCE=rollout
+}
+
 case "$GPU" in
   gb300) configure_gb300 ;;
   h100) configure_h100 ;;
+  b200) configure_b200 ;;
   *)
-    echo "unknown GPU $GPU (gb300 | h100)"
+    echo "unknown GPU $GPU (gb300 | h100 | b200)"
     exit 1
     ;;
 esac
+# a recipe's own machines for TransferQueue's storage units: those that offer the Ray resource BULK_MEMORY_RESOURCE
+# (EXTRA_RESOURCES of scripts/start_ray_node.sh); none: the GPU's choice above
+TQ_NODE_RESOURCE=${BULK_MEMORY_RESOURCE:-$TQ_NODE_RESOURCE}
 
 MODEL_ARGS=(
   # the Qwen3.5 family's own config (pear/models/qwen3_5/config.yaml): its training kernels and its rollout
@@ -97,8 +127,9 @@ MODEL_ROLLOUT_ARGS=(
   "${TRTLLM_ARGS[@]}"
   "${LMCACHE_ARGS[@]}"
   # what a replica's engine takes of its GPUs: the weight sync's receiver (its NCCL buffers, 2 x the bucket, and
-  # its merge buffer for the largest tensor) and the LMCache sidecar's CUDA context must fit in the rest
-  actor_rollout_ref.rollout.standalone_gpu_memory_utilization=0.85
+  # its merge buffer for the largest tensor) and the LMCache sidecar's CUDA context must fit in the rest. An evaluation
+  # syncs no weights and may take more (REPLICA_GPU_MEMORY)
+  actor_rollout_ref.rollout.standalone_gpu_memory_utilization="${REPLICA_GPU_MEMORY:-0.85}"
 )
 
 MODEL_TRAINING_ARGS=(

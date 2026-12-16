@@ -85,3 +85,24 @@ def test_a_rollout_machine_registers_its_libero_slots_next_to_its_role(node_star
 
     # what a LIBERO family counts its servers from (server_n of its env class)
     assert json.loads(resources.removeprefix("--resources=")) == {"rollout": GPU_N, "libero": 12}
+
+
+def test_a_machine_registers_the_address_it_was_given_and_otherwise_the_one_ray_finds(node_start):
+    # a machine of several networks, whose address the others reach it at is given (a documentation address)
+    assert "--node-ip-address=192.0.2.7" in node_start.run("single", NODE_IP="192.0.2.7")
+    assert not any(argument.startswith("--node-ip-address") for argument in node_start.run("single"))
+
+
+def test_a_machine_adds_the_extra_resources_it_was_given_to_its_own(node_start):
+    def resources(arguments: list[str]) -> dict:
+        [resources] = [argument for argument in arguments if argument.startswith("--resources=")]
+        return json.loads(resources.removeprefix("--resources="))
+
+    # the second machine of examples/pear_go/train.sh, which holds the run's episodes in its host memory
+    given = node_start.run("rollout", LIBERO_SERVERS_PER_NODE="12", EXTRA_RESOURCES='"bulk_memory": 1')
+    assert resources(given) == {"rollout": GPU_N, "libero": 12, "bulk_memory": 1}
+    assert resources(node_start.run("single", LIBERO_SERVERS_PER_NODE="12")) == {
+        "trainer": GPU_N,
+        "rollout": GPU_N,
+        "libero": 12,
+    }

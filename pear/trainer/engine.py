@@ -1,5 +1,6 @@
 import gc
 from collections.abc import Callable
+from dataclasses import dataclass
 from functools import partial
 from typing import Any
 
@@ -11,18 +12,49 @@ from torch.optim.adam import _multi_tensor_adam
 from verl.trainer.config import CheckpointConfig
 from verl.utils import tensordict_utils as tu
 from verl.utils.import_utils import load_class_from_fqn
+from verl.utils.tensordict_utils import maybe_fix_3d_position_ids
 from verl.utils.ulysses import slice_input_tensor
 from verl.workers.config import FSDPEngineConfig, FSDPOptimizerConfig, HFModelConfig
 from verl.workers.engine import EngineRegistry
 from verl.workers.engine.fsdp.transformer_impl import FSDPEngineWithLMHead
 
 
+@dataclass
+class GradAccumulation:
+    """An update's gradient accumulated over the train_batch calls of its chunks (PearTrainer's actor_update_chunks),
+    one optimizer step at the last: the next chunk's index, the chunk count, the loss tokens of the whole update (by
+    which every chunk's loss is normalized) and, while a chunk runs, the gradients from before it on the host (the GPU
+    backend's rerun of the chunk goes back to them instead of to zero)."""
+
+    next_index: int
+    count: int
+    tokens: int
+    snapshot: list | None = None
+    running: bool = False  # a chunk's forward and backward run
+
+    @property
+    def is_open(self) -> bool:
+        """Whether chunks, and the optimizer step, are still to come."""
+        return self.next_index < self.count
+
+
+def normalized_by(loss_function: Callable, tokens: int, *args, **kwargs) -> Any:
+    """loss_function with the loss normalized by ``tokens``, the whole update's loss tokens, not the chunk's: what
+    token-mean divides by (batch_num_tokens). The engine also calls it as its logits processor, without model_output."""
+    if kwargs.get("model_output") is not None:
+        tu.assign_non_tensor(kwargs["data"], batch_num_tokens=tokens)
+
+    return loss_function(*args, **kwargs)
+
+
 # under verl's own backend names, in place of verl's class: on the vendor's key, which the registry looks up before
 # the device-only key verl's FSDP engine is registered on
 @EngineRegistry.register(model_type="language_model", backend=["fsdp", "fsdp2"], device="cuda", vendor="nvidia")
 class PearFSDPEngine(FSDPEngineWithLMHead):
-    """verl's FSDP engine of a language model with a model family's training kernels on the module and a streamed
-    AdamW step."""
+    """verl's FSDP engine of a language model with a model family's training kernels on the module, a streamed
+    AdamW step and an update's gradient accumulated over several train_batch calls (GradAccumulation)."""
+
+    accumulation: GradAccumulation | None = None  # an update accumulated over train_batch calls
 
     def __init__(
         self,
@@ -107,9 +139,92 @@ class PearFSDPEngine(FSDPEngineWithLMHead):
         # a batch the GPU backend gives up after running it runs again: without the gradients of the run given up
         def before_rerun() -> None:
             if not forward_only:
-                self.optimizer_zero_grad()
+                self.reset_gradients()
 
         return self.kernels.run_checked(run, before_rerun)
+
+    def train_batch(self, data: TensorDict, loss_function: Callable) -> Any:
+        """verl's training step, or with grad_accumulation_index in the batch one chunk of an update accumulated
+        over several calls (GradAccumulation): every chunk's backward adds to the gradients, normalized by the whole
+        update's loss tokens (grad_accumulation_tokens), and the last of grad_accumulation_count chunks steps the
+        optimizer once, as one call with all of them would."""
+        index = tu.get_non_tensor_data(data=data, key="grad_accumulation_index", default=None)
+        if index is None:
+            self.accumulation = None
+            return super().train_batch(data, loss_function)
+
+        count = int(tu.get_non_tensor_data(data=data, key="grad_accumulation_count", default=None))
+        tokens = int(tu.get_non_tensor_data(data=data, key="grad_accumulation_tokens", default=None))
+        if self.device_mesh.ndim != 1:
+            # HSDP all-reduces the replicas' gradients at every call's last micro-batch: a sum of several
+            raise ValueError("gradient accumulation over train_batch calls needs a 1-D device mesh, not HSDP")
+        if index == 0:
+            self.accumulation = None
+            self.optimizer_zero_grad()
+        elif self.accumulation is None or (self.accumulation.next_index, self.accumulation.count) != (index, count):
+            raise RuntimeError(f"chunk {index} of {count} of a gradient accumulation came out of order")
+
+        # the gradients from before this chunk, for a rerun of it on the GPU backend (the only rerun there is)
+        snapshot = self.gradient_snapshot() if index > 0 and self.use_gpu_backend else None
+        accumulation = GradAccumulation(next_index=index + 1, count=count, tokens=tokens, snapshot=snapshot)
+        self.accumulation = accumulation
+        maybe_fix_3d_position_ids(data)
+        accumulation.running = True
+        try:
+            outputs = self.forward_backward_batch(
+                data, partial(normalized_by, loss_function, tokens), forward_only=False
+            )
+        except BaseException:
+            self.accumulation = None
+            raise
+        accumulation.running, accumulation.snapshot = False, None
+        if accumulation.is_open:
+            return outputs
+
+        self.accumulation = None
+        grad_norm = self.optimizer_step()
+        if self.is_mp_src_rank_with_outputs():
+            assert "grad_norm" not in outputs["metrics"]
+            outputs["metrics"]["grad_norm"] = grad_norm
+        return outputs
+
+    def optimizer_zero_grad(self) -> None:
+        # an open accumulation keeps its gradients across the end of a chunk's train mode, which zeroes them (a rerun
+        # of the chunk that runs zeroes them, then puts back those from before it: reset_gradients)
+        accumulation = self.accumulation
+        if accumulation is not None and accumulation.is_open and not accumulation.running:
+            return
+        super().optimizer_zero_grad()
+
+    def lr_scheduler_step(self) -> Any:
+        # an accumulation steps the scheduler once, with the optimizer
+        if self.accumulation is not None and self.accumulation.is_open:
+            return self.lr_scheduler.get_last_lr()[0]
+        return super().lr_scheduler_step()
+
+    def gradient_params(self) -> list[torch.nn.Parameter]:
+        """The optimizer's parameters, in its order."""
+        return [p for group in self.optimizer.param_groups for p in group["params"]]
+
+    @torch.no_grad()
+    def gradient_snapshot(self) -> list[torch.Tensor | None]:
+        """Each parameter's local gradient shard, copied to the host (None: no gradient)."""
+        return [
+            None if p.grad is None else StreamedAdamW.local(p.grad).to("cpu", copy=True) for p in self.gradient_params()
+        ]
+
+    @torch.no_grad()
+    def reset_gradients(self) -> None:
+        """The gradients as before the batch that runs: none, or an accumulation's from before its chunk."""
+        self.optimizer_zero_grad()
+        snapshot = self.accumulation.snapshot if self.accumulation is not None else None
+        if snapshot is None:
+            return
+        for p, saved in zip(self.gradient_params(), snapshot, strict=True):
+            if saved is not None:
+                if p.grad is None:
+                    p.grad = torch.zeros_like(p)  # a DTensor's sharded like its parameter
+                StreamedAdamW.local(p.grad).copy_(saved)
 
     def prepare_model_inputs(self, micro_batch: TensorDict) -> tuple[dict, dict]:
         model_inputs, output_args = super().prepare_model_inputs(micro_batch)

@@ -15,6 +15,9 @@ data:
 
 trainer:
   eval_step: ???  # an integer, the step of the evaluated checkpoint: in the names of the records
+  # a Unix time from which no further episode starts: the started ones run to their end, then the evaluation ends with
+  # the records it has; null: every episode runs
+  eval_submit_until: null
   # one pass over the episodes
   total_training_steps: 1
   total_epochs: 1

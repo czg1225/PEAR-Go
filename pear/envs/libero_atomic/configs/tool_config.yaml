@@ -1,0 +1,11 @@
+# Tool config for actor_rollout_ref.rollout.multi_turn.tool_config_path: the atomic-task family (its conversation, which
+# is LIBERO-PRO's, and its servers); the config dict reaches AtomicTool. Its variables are resolved by OmegaConf when
+# the file is loaded.
+tools:
+  - class_name: pear.envs.libero_atomic.tool.AtomicTool
+    config:
+      type: native
+      # the family: its facts and its simulator; its servers: one per slot the rollout machines offer as libero
+      # (scripts/start_ray_node.sh)
+      env_class: pear.envs.libero_atomic.env.AtomicTaskEnv
+      log_dir: ${oc.env:PEAR_LOG_DIR}  # the servers' logs and the tool's call log (the recipe: $RUN/sim)

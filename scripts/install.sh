@@ -8,6 +8,11 @@
 #   numactl       numactl and numastat, on a machine that lacks them: libero_run runs it
 #   station       the robot station's environment, on the machine a robot is plugged into
 #   server        the model server's environment, on the machine of its GPU
+# For PEAR-Go (README.md):
+#   pear_go       everything its training and its LIBERO and LIBERO-PRO evaluations need: the base model, the dataset
+#                 LIBERO-Atomic and the targets libero, libero_pro and verl, then, on a GPU machine, a check of them
+#   pear_go_model its released model
+#   libero_atomic the dataset LIBERO-Atomic as the episodes of stage 1: pear_go runs it
 # An environment family's own (scripts/install/sim/<target>/install.sh):
 #   libero        the LIBERO simulator environment
 #   libero_plus   the LIBERO-plus simulator environment
@@ -23,7 +28,8 @@ set -euo pipefail
 
 INSTALL_DIR=$(cd "$(dirname "$0")/install" && pwd)
 TARGETS=(
-  verl evalscope numactl station server libero libero_plus libero_pro robodojo robolab mesa imagemagick libero_run
+  verl evalscope numactl station server pear_go pear_go_model libero_atomic
+  libero libero_plus libero_pro robodojo robolab mesa imagemagick libero_run
 )
 
 for TARGET in "${TARGETS[@]}"; do

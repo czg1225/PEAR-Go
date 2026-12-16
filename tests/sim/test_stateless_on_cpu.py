@@ -112,11 +112,16 @@ class Servers(StartedPool):
         self.server_pool = None  # the pool the test started, held as the driver holds it
         self.client: StatelessClient | None = None
 
-    def start(self, server_n: int = 1, rollout_timeout_s: float | None = None) -> list:
+    def start(
+        self, server_n: int = 1, rollout_timeout_s: float | None = None, process_max_calls: str | None = None
+    ) -> list:
         """Starts the pool of ``server_n`` servers of EchoEnv as the driver does, with the servers' ROLLOUT_TIMEOUT_S
-        ``rollout_timeout_s`` if given, makes a client after it and returns the servers."""
+        ``rollout_timeout_s`` if given and the tool config's ``process_max_calls`` (a string, as OmegaConf reads it from
+        the environment) if given, makes a client after it and returns the servers."""
         pool_class = importlib.import_module(self.env_class.__module__).InspectedPool
         config = {"server_n": server_n, "log_dir": str(self.log_dir), "rollout_timeout_s": rollout_timeout_s}
+        if process_max_calls is not None:
+            config["process_max_calls"] = process_max_calls
         self.server_pool = pool_class.start(self.env_class, config)
         self.client = StatelessClient(self.env_class)
 
@@ -189,6 +194,34 @@ def test_a_call_whose_process_dies_or_hangs_is_made_again_in_a_fresh_one(servers
     assert following["history"] == [{"do": what, "once": str(tmp_path / "met")}]
     with pytest.raises(ProcessLookupError):  # the old process was stopped (a hung one killed)
         os.kill(opened["pid"], 0)
+
+
+def test_a_process_is_started_again_after_process_max_calls_calls_and_the_episode_goes_on_in_the_new_one(servers):
+    servers.start(process_max_calls="2")
+    client = servers.client
+
+    async def play():
+        return [await client.open("e", {"task": 1})] + [await client.step("e", f"a{step}") for step in range(4)]
+
+    results = asyncio.run(play())
+
+    pids = [result["pid"] for result in results]
+    assert pids[0] == pids[1] and pids[2] == pids[3] and pids[4] not in pids[:4] and pids[2] != pids[0]
+    assert results[4]["history"] == ["a0", "a1", "a2"]  # the replay is the same in a fresh process
+    servers.until(lambda: not servers.is_alive(pids[0]))  # the old process ended
+    [log] = servers.log_dir.glob("*/server.log")
+    assert log.read_text().count("restarted after 2 calls (process_max_calls)") == 2
+
+
+def test_with_process_max_calls_0_a_process_is_never_started_again(servers):
+    servers.start(process_max_calls="0")
+
+    async def play():
+        return [await servers.client.open("e", {"task": 1})] + [
+            await servers.client.step("e", f"a{s}") for s in range(4)
+        ]
+
+    assert len({result["pid"] for result in asyncio.run(play())}) == 1
 
 
 def test_an_exception_of_the_env_fails_its_call_and_keeps_the_process(servers):

@@ -1,16 +1,16 @@
 import json
 import os
-from collections import defaultdict
+import time
 from copy import deepcopy
 from typing import Any
 
 import hydra
-import numpy as np
 import ray
 import torch
 import transfer_queue as tq
 from omegaconf import DictConfig
 
+from pear.eval.summary import summarize
 from pear.trainer.config import RunConfig
 from pear.trainer.runner import PearTaskRunner
 from pear.trainer.trainer import SessionCapMixin
@@ -25,6 +25,10 @@ class EmbodiedEvaluationTrainer(SessionCapMixin, PPOTrainer):
     """The training rollout on a policy's episodes, every finished group recorded instead of trained on."""
 
     LOAD_FORMAT = "auto"  # vLLM reads the policy's safetensors from the model path
+    # the time (time.time()'s) from which no further episode starts (trainer.eval_submit_until): those that have started
+    # still run to their end, so a job that cannot finish every episode cuts none short; None: every episode starts
+    submit_until: float | None = None
+    submitted_n = 0  # the episodes started so far
 
     def _setup(self) -> None:
         # the separate-async trainer's standalone replicas and nothing of the training side: the replicas load the
@@ -32,6 +36,7 @@ class EmbodiedEvaluationTrainer(SessionCapMixin, PPOTrainer):
         self._init_tokenizer()
         self._init_dataloader()
         self.global_steps = int(self.config.trainer.eval_step)
+        self.submit_until = self.config.trainer.get("eval_submit_until")
         self.reward_loop_manager = RewardLoopManager(config=self.config, rm_resource_pool=None)
 
         config = deepcopy(self.config)
@@ -62,7 +67,9 @@ class EmbodiedEvaluationTrainer(SessionCapMixin, PPOTrainer):
         with open(records_path, "w") as records_file:
             # a group at a time, while the cap keeps the replicas refilled: its records are in the file as soon as the
             # replay buffer hands it over, so an evaluation that is ended early keeps the episodes it finished
-            for _ in range(len(self.train_dataset)):
+            for recorded_n in range(len(self.train_dataset)):
+                if self._is_submission_over() and recorded_n == self.submitted_n:
+                    break  # no episode in flight, and none to start
                 batch = self.replay_buffer.sample(global_steps=self.global_steps, partition_id="train", batch_size=1)[0]
                 group_records = self._records(batch)
                 records_file.writelines(json.dumps(record, default=self.to_json) + "\n" for record in group_records)
@@ -70,7 +77,7 @@ class EmbodiedEvaluationTrainer(SessionCapMixin, PPOTrainer):
                 records.extend(group_records)
                 tq.kv_clear(keys=batch.keys, partition_id=batch.partition_id)
 
-        summary = self.summarize(self.global_steps, records)
+        summary = summarize(self.global_steps, records)
         with open(summary_path, "w") as summary_file:
             json.dump(summary, summary_file, indent=1)
         print(json.dumps(summary))
@@ -89,7 +96,7 @@ class EmbodiedEvaluationTrainer(SessionCapMixin, PPOTrainer):
         free_sessions_by_tool = dict(free_sessions_by_tool or {})  # what is left of each capped tool's room
         episodes = []
 
-        while len(episodes) < num_prompts:
+        while len(episodes) < num_prompts and not self._is_submission_over():
             if self.next_episode is None:
                 try:
                     self.next_episode = self._fetch_one_gen_batch()
@@ -103,18 +110,23 @@ class EmbodiedEvaluationTrainer(SessionCapMixin, PPOTrainer):
         if not episodes:
             return 0
 
+        self.submitted_n += len(episodes)
         return self._submit_batch_to_rollout(self._stamped_batch(episodes))
+
+    def _is_submission_over(self) -> bool:
+        return self.submit_until is not None and time.time() >= self.submit_until
 
     def _next_dataloader_batch(self) -> dict:
         return next(self.train_dataloader_it)  # StopIteration at the end: no second pass, unlike training
 
     def _records(self, batch: tq.KVBatchMeta) -> list[dict[str, Any]]:
         texts = tq.kv_batch_get(
-            keys=batch.keys, partition_id=batch.partition_id, select_fields=["prompts", "responses"]
+            keys=batch.keys, partition_id=batch.partition_id, select_fields=["prompts", "responses", "response_mask"]
         )
         pad = self.tokenizer.pad_token_id
         inputs = self.tokenizer.batch_decode(self.dense(texts["prompts"], pad), skip_special_tokens=True)
         outputs = self.tokenizer.batch_decode(self.dense(texts["responses"], pad), skip_special_tokens=True)
+        tokens = self.token_counts(texts["prompts"], texts["response_mask"], pad)
 
         # non-tensor columns come back as a LinkedList, a NonTensorStack or a numpy array depending on the backend
         fields = ["uid", "rm_scores", "num_turns", "data_source", "extra_fields"]
@@ -129,6 +141,7 @@ class EmbodiedEvaluationTrainer(SessionCapMixin, PPOTrainer):
             list(data["extra_fields"]),
             inputs,
             outputs,
+            tokens,
         )
 
     @staticmethod
@@ -136,6 +149,28 @@ class EmbodiedEvaluationTrainer(SessionCapMixin, PPOTrainer):
         """A tensor column of the transfer queue as one tensor: jagged when its rows differ in length, stacked when
         not."""
         return column.to_padded_tensor(padding) if column.is_nested else column
+
+    @staticmethod
+    def token_counts(prompts: torch.Tensor, response_mask: torch.Tensor, pad: int) -> list[dict[str, Any]]:
+        """Each trajectory's tokens: its first prompt, what the model generated at each turn (a run of the response
+        mask's 1s; the 0s are what the environment injected) and the full context each turn was generated from (the
+        first prompt and every response token before the turn)."""
+        prompt_rows = prompts.unbind() if prompts.is_nested else list(prompts)
+        mask_rows = response_mask.unbind() if response_mask.is_nested else list(response_mask)
+        counts = []
+        for prompt, mask in zip(prompt_rows, mask_rows, strict=True):
+            # a jagged row is the prompt itself, a stacked one may be padded
+            first = prompt.numel() if prompts.is_nested else int((prompt != pad).sum())
+            generated, context, start = [], [], None
+            for index, value in enumerate([*mask.tolist(), 0]):
+                if value and start is None:
+                    start = index
+                elif not value and start is not None:
+                    generated.append(index - start)
+                    context.append(first + start)
+                    start = None
+            counts.append({"prompt": first, "generated": generated, "context": context})
+        return counts
 
     @staticmethod
     def assemble(
@@ -147,6 +182,7 @@ class EmbodiedEvaluationTrainer(SessionCapMixin, PPOTrainer):
         extras: list[dict[str, Any]],
         inputs: list[str],
         outputs: list[str],
+        tokens: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
         """One record per trajectory from the transfer queue's columns."""
         return [
@@ -157,29 +193,14 @@ class EmbodiedEvaluationTrainer(SessionCapMixin, PPOTrainer):
                 "score": score,
                 "num_turns": int(turn),
                 "extra_fields": extra,
+                "tokens": counts,
                 "input": text_in,
                 "output": text_out,
             }
-            for uid, score, turn, source, extra, text_in, text_out in zip(
-                uids, scores, turns, sources, extras, inputs, outputs, strict=True
+            for uid, score, turn, source, extra, counts, text_in, text_out in zip(
+                uids, scores, turns, sources, extras, tokens, inputs, outputs, strict=True
             )
         ]
-
-    @staticmethod
-    def summarize(step: int, records: list[dict[str, Any]]) -> dict[str, Any]:
-        """The mean score, overall and per data source."""
-        scores = defaultdict(list)
-        for record in records:
-            scores[record["data_source"]].append(record["score"])
-
-        return {
-            "step": step,
-            "episodes": len(records),
-            "score": float(np.mean([r["score"] for r in records])),
-            "by_data_source": {
-                source: {"episodes": len(s), "score": float(np.mean(s))} for source, s in sorted(scores.items())
-            },
-        }
 
     @staticmethod
     def to_json(value: Any) -> Any:

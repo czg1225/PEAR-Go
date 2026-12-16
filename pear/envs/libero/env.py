@@ -128,6 +128,10 @@ class LiberoEnv(StatelessEnv):
     def task_name(cls, env_args: dict[str, Any]) -> str:
         return f"{env_args['suite']}/task_{env_args['task_id']}"
 
+    @classmethod
+    def task_path(cls, env_args: dict[str, Any]) -> tuple[str, ...]:
+        return env_args["suite"], cls.task_name(env_args)
+
     def rollout(self, history: list[list[float]], action: dict[str, Any] | None) -> EnvResult:
         """Replays ``history`` (native actions) unrendered from the episode's initial state and carries out ``action``
         (None: the initial observation) within the suite's step budget."""

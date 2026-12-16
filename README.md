@@ -1,97 +1,355 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/pear_logo_dark.png">
-    <img alt="PEAR" src="docs/assets/pear_logo_light.png" width="360">
-  </picture>
+<div align="center">
+
+# 🤖 PEAR-Go: Learning to Use Robots Efficiently
+
+<p>
+  <a href="LICENSE">
+    <img alt="License" src="https://img.shields.io/badge/License-Apache--2.0-4E94CE.svg">
+  </a>
+  <a href="https://huggingface.co/Zigeng/PEAR-Go-27B-LIBERO">
+    <img alt="Model" src="https://img.shields.io/badge/HuggingFace-Model-FFB000.svg">
+  </a>
+  <a href="https://huggingface.co/datasets/Zigeng/LIBERO-Atomic">
+    <img alt="Dataset" src="https://img.shields.io/badge/HuggingFace-Dataset-FFB000.svg">
+  </a>
 </p>
 
-<h3 align="center">
-a Post-training Engine for Agentic Robotics
-</h3>
+<p><strong>PEAR-Go teaches a 27B reasoning model to control a robot arm with reinforcement learning alone, on one or two machines of 8 GPUs.</strong></p>
 
-<p align="center">
-| <a href="https://mit-han-lab.github.io/pear-blog/"><b>Blog</b></a> | <a href="https://mit-han-lab.github.io/pear-blog/paper.pdf"><b>Paper</b></a> | <a href="https://huggingface.co/collections/mit-han-lab/pear"><b>Model</b></a> | <a href="docs/README.md"><b>Documentation</b></a> |
-</p>
+</div>
 
 ---
 
-## About
+<a id="updates"></a>
 
-PEAR is a post-training engine for agentic robotics: it trains reasoning models to natively use robots, with
-reinforcement learning in simulation.
+## ⭐ Updates
 
-PEAR is the training infrastructure behind
-[Training Reasoning Models in Simulation to Natively Use Real Robots](https://mit-han-lab.github.io/pear-blog/), where
-an open 27B reasoning model learns to use real robots entirely in simulation, with zero demonstrations.
+- **[December 2026]**: Code, model and dataset are released.
 
-PEAR trains with:
+---
 
-- Fully asynchronous RL on [veRL](https://github.com/volcengine/verl)
-- GRPO, dynamic sampling, and Score Centering
-- FSDP and sequence parallelism for long-context training
-- Memory-efficient training with gradient checkpointing and activation offloading
-- Prefix caching across rounds, with [LMCache](https://github.com/LMCache/LMCache) offloading the KV cache to CPU
-  memory
-- Optimized kernels for H100, H200 and GB300
-- Simulators on the same Ray cluster: MuJoCo on CPUs, Isaac Sim on GPUs
+<a id="highlights"></a>
 
-PEAR evaluates with:
+## 💪 Highlights
 
-- Robotic benchmarks: LIBERO, LIBERO-Plus, LIBERO-Pro, RoboDojo and RoboLab-120
-- General benchmarks: nine reasoning, coding and vision benchmarks through [EvalScope](https://github.com/modelscope/evalscope)
+- **Affordable training**: about 3,000 B200 GPU-hours from the base model to the final one. PEAR takes about 33,000
+  H100 GPU-hours.
+- **Short reasoning**: 78% fewer generated tokens per episode than PEAR on LIBERO, with higher success (76.5% against
+  73.4%).
+- **Short context**: an option at inference cuts the context per turn by another 42 to 69%, without retraining.
+- **Generalization**: trained on LIBERO only, it also beats PEAR on LIBERO-PRO, LIBERO-Plus and RoboLab-120.
+- **Easy to reproduce**: one command installs everything, one command trains a stage, one command runs a benchmark.
 
-PEAR deploys with:
+<div align="center">
+  <img src="docs/assets/atomic_tasks.png" width="95%" />
+  <br>
+  <em>Atomic-Task Training splits a demonstration into short tasks that can be checked automatically.</em>
+</div>
 
-- A [model server](examples/models/qwen3_8_27b_pear/deploy/README.md): vLLM server on one RTX 5090 or GB300, with decode megakernels
-- A [robot station](examples/models/qwen3_8_27b_pear/deploy/README.md#drive-a-robot): the agent loop that drives a YAM or an SO-101 robot
+---
 
-## Getting Started
+## 📚 Table of Contents
 
-Install PEAR and everything a LIBERO run needs, on a GPU node:
+- [💡 Introduction](#introduction)
+- [💻 Model and Dataset](#model-and-dataset)
+- [🚀 Quick Start](#quick-start)
+- [🔧 Installation](#installation)
+- [🔥 Training](#training)
+- [⚡ Evaluation](#evaluation)
+- [🧩 Use Our Methods in Your Project](#methods)
+- [☀️ Acknowledgement](#acknowledgement)
+- [📖 Citation](#citation)
+
+---
+
+<a id="introduction"></a>
+
+## 💡 Introduction
+
+A robot-use agent is a general reasoning model that controls a robot directly. In each turn it gets the state of the arm
+and two camera frames, thinks, and answers with the next motion. Reinforcement learning with a 0/1 success reward trains
+such agents well, but at a high cost. PEAR-Go lowers this cost with three methods.
+
+**1. Atomic-Task Training.** At first the base model almost never solves a full task, so it almost never sees a reward.
+We split demonstrations into short tasks such as *pick up the soup*, each with its own success check, and train on them
+first. The demonstrations only provide the states where these tasks start. The model never imitates their actions.
+
+**2. Thinking Allowance Reward (TAR).** Every turn may think freely up to an allowance. Only the thinking beyond it makes
+a success worth less. The model learns to think briefly without losing success.
+
+<div align="center">
+  <img src="docs/assets/tar_method.png" width="95%" />
+  <br>
+  <em>The Thinking Allowance Reward discounts a success only for the thinking beyond the allowance of each turn.</em>
+</div>
+
+**3. Action-aware Context Dropping (ACD).** At inference, when the gripper closes or opens, a subtask is over. ACD then
+drops the thinking and the frames of that subtask and keeps every state and every action.
+
+<div align="center">
+  <img src="docs/assets/acd_method.png" width="95%" />
+  <br>
+  <em>Action-aware Context Dropping uses gripper actions as the boundaries for dropping context.</em>
+</div>
+
+---
+
+<a id="model-and-dataset"></a>
+
+## 💻 Model and Dataset
+
+| Model | Description | Source Model | Link |
+| --- | --- | --- | --- |
+| 🤖 PEAR-Go-27B-LIBERO | Controls a Franka arm on LIBERO, the final model of the three stages below. | Qwen3.8-27B | [Hugging Face](https://huggingface.co/Zigeng/PEAR-Go-27B-LIBERO) |
+
+| Dataset | Description | Link |
+| --- | --- | --- |
+| 📊 LIBERO-Atomic | 12,492 start states of atomic tasks from all 40 LIBERO tasks, each with its instruction and its success check. | [Hugging Face](https://huggingface.co/datasets/Zigeng/LIBERO-Atomic) |
+
+---
+
+<a id="quick-start"></a>
+
+## 🚀 Quick Start
+
+Evaluate the released model on 40 LIBERO episodes, one for each task, on a machine with B200 GPUs (two are enough):
 
 ```bash
-git clone https://github.com/mit-han-lab/pear.git && cd pear
-export WORK_DIR=<a directory every node sees>   # the model, the environments and the runs go here
-bash scripts/install.sh libero_run              # installs the model, LIBERO and the training environment
+git clone https://github.com/czg1225/PEAR-Go.git && cd PEAR-Go
+export WORK_DIR=/path/to/work_dir                 # environments, models, data and runs go here
+
+BASE_MODEL=0 bash scripts/install.sh pear_go      # everything but the base model, which only training needs
+bash scripts/install.sh pear_go_model             # the released model
+
+bash examples/pear_go/eval.sh libero $WORK_DIR/models/PEAR-Go-27B-LIBERO --episodes 40
 ```
 
-Then start a Ray cluster and launch your first run:
+It ends with the success rate, the generated tokens per episode and the context per turn. Add `--acd` to see the
+context shrink.
 
-- [Installation](docs/getting_started/installation.md)
-- [Quick Start](docs/getting_started/quickstart.md)
-- [Recipes](examples/README.md)
+> **Only want to try the model?** Serve it with plain vLLM, without this repository: the
+> [model card](https://huggingface.co/Zigeng/PEAR-Go-27B-LIBERO) has a short Python example.
 
-## Supported Models
+---
 
-| Model | Recipes |
-| --- | --- |
-| [Qwen3.8-27B](https://huggingface.co/Qwen/Qwen3.8-27B) | [train](examples/models/qwen3_8_27b_pear/train), [deploy](examples/models/qwen3_8_27b_pear/deploy) |
+<a id="installation"></a>
 
-## Supported Environments
+## 🔧 Installation
 
-| Environment | Robot | Simulator | Used for |
-| --- | --- | --- | --- |
-| [LIBERO](https://github.com/Lifelong-Robot-Learning/LIBERO) | Franka | MuJoCo | training, evaluation |
-| [LIBERO-Plus](https://github.com/sylvestf/LIBERO-plus) | Franka | MuJoCo | evaluation |
-| [LIBERO-Pro](https://github.com/Zxy-MLlab/LIBERO-PRO) | Franka | MuJoCo | evaluation |
-| [RoboDojo](https://arxiv.org/abs/2607.04434) | dual-arm ARX | Isaac Sim | training, evaluation |
-| [RoboLab-120](https://github.com/NVlabs/RoboLab) | Franka with a Robotiq gripper | Isaac Sim | evaluation |
+**You need**
 
-## Supported Embodiments for Deployment
+- Linux on x86_64, with an NVIDIA driver for CUDA 13
+- `git`, `curl`, `tar`, `patch`, `perl`, `gcc` and `g++`
+- For training, one or two machines of 8 x B200 (180 GB each) with about 1 TB of host memory each
+- A work directory with 150 GB of space for evaluations, or 1.5 TB for training. With two machines, both must see this
+  directory and the repository at the same paths
 
-| Robot | Arms | Used for |
+**Install everything** for training and for the evaluations on LIBERO and LIBERO-PRO. No root, conda or Docker needed:
+
+```bash
+export WORK_DIR=/path/to/work_dir
+bash scripts/install.sh pear_go
+```
+
+This builds the Python environments, downloads Qwen3.8-27B and LIBERO-Atomic, and checks the result. All versions are
+pinned. Run it again at any time: it only redoes what is missing. On a machine without a GPU it does everything except
+the GPU check.
+
+The other benchmarks have their own command:
+
+```bash
+bash scripts/install.sh libero_plus    # LIBERO-Plus
+bash scripts/install.sh robolab        # RoboLab-120
+```
+
+[Installation](docs/getting_started/installation.md) has the details and all options.
+
+---
+
+<a id="training"></a>
+
+## 🔥 Training
+
+Training has three stages. Each one starts from the weights of the stage before.
+
+| Stage | Trains on | 8 GPUs (one machine) | 16 GPUs (two machines) | Steps | B200 GPU-hours |
+| --- | --- | --- | --- | ---: | ---: |
+| 1 | Atomic tasks of all four suites | `stage1_atomic_8gpu` | `stage1_atomic_16gpu` | 195 | 768 |
+| 2 | Full tasks of Spatial, Object and Goal | `stage2_short_tasks_8gpu` | `stage2_short_tasks_16gpu` | 93 | 768 |
+| 3 | Full tasks of all four suites | `stage3_all_tasks_8gpu` | `stage3_all_tasks_16gpu` | 105 | 1,536 |
+
+The 16-GPU configs are the ones of the paper, and the hours are theirs. The 8-GPU configs train with the same batch,
+rewards and steps. They take longer, because only a third as many GPUs generate the episodes.
+[Training](docs/training.md#hardware) says what we tested on 8 GPUs.
+
+### 1. Check the Machine
+
+```bash
+bash examples/pear_go/train.sh stage1_atomic_8gpu --check    # a few seconds: GPUs, memory, installation, settings
+bash examples/pear_go/train.sh stage1_atomic_8gpu --smoke    # two small steps: generation, update, checkpoint
+```
+
+### 2. Train
+
+**One machine of 8 GPUs.** Run the three stages one after the other:
+
+```bash
+bash examples/pear_go/train.sh stage1_atomic_8gpu
+bash examples/pear_go/export.sh stage1_atomic_8gpu         # the weights, for the next stage
+
+bash examples/pear_go/train.sh stage2_short_tasks_8gpu
+bash examples/pear_go/export.sh stage2_short_tasks_8gpu
+
+bash examples/pear_go/train.sh stage3_all_tasks_8gpu
+bash examples/pear_go/export.sh stage3_all_tasks_8gpu      # the final model: $WORK_DIR/models/pear_go_stage3
+```
+
+**Two machines of 8 GPUs.** Use the `16gpu` configs, and start each stage on both machines:
+
+```bash
+bash examples/pear_go/train.sh stage1_atomic_16gpu                             # on the first machine
+bash examples/pear_go/train.sh stage1_atomic_16gpu --join <first machine ip>   # on the second machine
+```
+
+The scripts start and stop Ray themselves. A run saves a checkpoint after every step: after a stop or a crash, the same
+command resumes it. With a job scheduler, put the same commands in the job.
+
+### 3. Watch It
+
+Everything is in the run directory, such as `$WORK_DIR/runs/stage1_atomic`:
+
+```bash
+tail -f $WORK_DIR/runs/stage1_atomic/progress.log    # the step, the episodes done, the success rate, the speed
+```
+
+For Weights & Biases, set `WANDB_API_KEY` and add `LOGGER='["console","file","wandb"]'` before the command.
+
+<div align="center">
+  <img src="docs/assets/training_curve.png" width="95%" />
+  <br>
+  <em>What to expect: the success rate of the training episodes, with equal weight for every task.</em>
+</div>
+
+### 4. Change the Settings
+
+The settings of a stage are the variables of its file in [examples/pear_go/configs](examples/pear_go/configs). Edit a
+copy, or set a variable for one run:
+
+```bash
+RUN=$WORK_DIR/runs/my_run TAR_SCALE=4000 bash examples/pear_go/train.sh stage1_atomic_8gpu
+```
+
+| Variable | Meaning | Stage 1 | Stage 2 | Stage 3 |
+| --- | --- | ---: | ---: | ---: |
+| `TAR_FIRST_TURN` | TAR: thinking allowance of the first turn, in tokens | 3,500 | 3,500 | 3,500 |
+| `TAR_LATER_TURNS` | TAR: thinking allowance of each later turn | 1,000 | 1,000 | 1,000 |
+| `TAR_SCALE` | TAR: excess thinking at which a success is worth a half. `0` turns TAR off | 8,000 | 16,000 | 16,000 |
+| `MAX_RESPONSE` | Truncation length: an episode that uses it up fails | 32,000 | 48,000 | 64,000 |
+| `BATCH`, `N` | Groups per step and episodes per group | 128, 8 | 128, 8 | 128, 8 |
+| `STEPS` | Training steps | 195 | 93 | 105 |
+| `MODEL`, `EPISODES` | The weights to start from and the episodes to train on | | | |
+
+[Training](docs/training.md) covers the rest: memory, other GPUs, your own tasks and troubleshooting.
+
+---
+
+<a id="evaluation"></a>
+
+## ⚡ Evaluation
+
+One command runs a benchmark on all GPUs of one machine:
+
+```bash
+MODEL=$WORK_DIR/models/PEAR-Go-27B-LIBERO     # or a model you trained, such as $WORK_DIR/models/pear_go_stage3
+
+bash examples/pear_go/eval.sh libero $MODEL          # LIBERO, 2,000 episodes
+bash examples/pear_go/eval.sh libero_pro $MODEL      # LIBERO-PRO, 8,000 episodes
+bash examples/pear_go/eval.sh libero_plus $MODEL     # LIBERO-Plus, 10,030 episodes
+
+bash examples/pear_go/eval.sh libero $MODEL --acd    # any of them with Action-aware Context Dropping
+```
+
+- `--episodes 40` runs only 40 episodes, evenly spaced over the benchmark.
+- An evaluation that was cut short goes on with the same command.
+- On 8 x B200, our model takes about 2.5 hours on LIBERO, 6 on LIBERO-PRO and 10 on LIBERO-Plus.
+
+RoboLab-120 runs in Isaac Sim, on a second machine: [Evaluation](docs/evaluation.md) explains it, with all options and
+the output files.
+
+### Results
+
+| Benchmark | Model | Success (%) | Generated tokens per episode | Context tokens per turn |
+| --- | --- | ---: | ---: | ---: |
+| **LIBERO** | Qwen3.8-27B | 1.3 | 42.1k | 37.7k |
+| 2,000 episodes | PEAR | 73.4 | 58.8k | 44.9k |
+| | **PEAR-Go** | **76.5** | **13.0k** | 18.5k |
+| | PEAR-Go + ACD | 76.2 | 13.1k | **10.8k** |
+| **LIBERO-PRO** | Qwen3.8-27B | 1.4 | 41.2k | 36.3k |
+| 8,000 episodes | PEAR | 61.8 | 72.0k | 51.9k |
+| | **PEAR-Go** | **63.3** | **14.4k** | 19.9k |
+| | PEAR-Go + ACD | 60.9 | 15.0k | **11.3k** |
+| **LIBERO-Plus** | Qwen3.8-27B | 1.4 | 42.1k | 37.5k |
+| 10,030 episodes | PEAR | 60.7 | 77.6k | 53.0k |
+| | **PEAR-Go** | **64.8** | **14.2k** | 19.7k |
+| | PEAR-Go + ACD | 64.1 | 14.6k | **11.2k** |
+| **RoboLab-120** | Qwen3.8-27B | 4.8 | 81.7k | 99.7k |
+| 1,200 episodes | PEAR | 20.4 | 195.8k | 106.0k |
+| | **PEAR-Go** | **26.8** | **38.6k** | 72.1k |
+| | PEAR-Go + ACD | 24.9 | 50.7k | **22.3k** |
+
+PEAR is [Qwen3.8-27B-PEAR-LIBERO_only](https://huggingface.co/mit-han-lab/Qwen3.8-27B-PEAR-LIBERO_only), which is trained
+on LIBERO only, like ours. We ran all models ourselves with the same settings. The base model ran on a sample of the
+last three benchmarks (1,600, 1,400 and 480 episodes).
+
+---
+
+<a id="methods"></a>
+
+## 🧩 Use Our Methods in Your Project
+
+Each method is a small module with a docstring that explains it:
+
+| Method | Code | Switch |
 | --- | --- | --- |
-| [YAM](https://github.com/i2rt-robotics/i2rt) | two, with grippers | deployment |
-| [SO-101](https://github.com/TheRobotStudio/SO-ARM100) | one, with a gripper | deployment |
+| Atomic-Task Training | [pear/envs/libero_atomic](pear/envs/libero_atomic): the tasks, their start states and their success checks | `TASKS=atomic` |
+| Thinking Allowance Reward | [pear/trainer/thinking_allowance.py](pear/trainer/thinking_allowance.py) | `thinking_allowance` in [training.yaml](pear/configs/training.yaml) |
+| Action-aware Context Dropping | [pear/agent_loop/context_policy.py](pear/agent_loop/context_policy.py) | `PEAR_CONTEXT_POLICY=acd` |
 
-## Supported Hardware
+Outside of this repository:
 
-| Platform | Hardware |
-| --- | --- |
-| NVIDIA Blackwell | GB300, RTX 5090 (the model server) |
-| NVIDIA Hopper | H100, H200 |
+- **ACD** for any agent that talks to an OpenAI-compatible server is one file without dependencies, `acd.py` in the
+  [model repository](https://huggingface.co/Zigeng/PEAR-Go-27B-LIBERO).
+- **Atomic tasks** come with a small Python package in the
+  [dataset repository](https://huggingface.co/datasets/Zigeng/LIBERO-Atomic), which needs only LIBERO.
 
-## Acknowledgment
+The rest of the engine is documented in [PEAR's own README](docs/pear.md), with its recipes for H100 and GB300, its
+other benchmarks and its deployment on real robots.
 
-PEAR is built upon [veRL](https://github.com/volcengine/verl) and [LMCache](https://github.com/LMCache/LMCache), and
-uses [vLLM](https://github.com/vllm-project/vllm), and [Ray](https://github.com/ray-project/ray).
+---
+
+<a id="acknowledgement"></a>
+
+## ☀️ Acknowledgement
+
+Our code builds on [PEAR](https://github.com/mit-han-lab/pear), which builds on
+[veRL](https://github.com/volcengine/verl), [vLLM](https://github.com/vllm-project/vllm) and
+[Ray](https://github.com/ray-project/ray). The tasks come from
+[LIBERO](https://github.com/Lifelong-Robot-Learning/LIBERO),
+[LIBERO-PRO](https://github.com/Zxy-MLlab/LIBERO-PRO), [LIBERO-Plus](https://github.com/sylvestf/LIBERO-plus) and
+[RoboLab](https://github.com/NVlabs/RoboLab). We thank their authors for their great work. PEAR-Go is not an official
+release of PEAR.
+
+---
+
+<a id="citation"></a>
+
+## 📖 Citation
+
+If our work helps yours, please give us a star ⭐ and cite us:
+
+```bibtex
+@article{peargo,
+  title={PEAR-Go: Learning to Use Robots Efficiently},
+  year={2026}
+}
+```

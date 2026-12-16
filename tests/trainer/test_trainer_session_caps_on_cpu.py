@@ -200,6 +200,41 @@ def _row(uid: str, tool_selection: list[str] | None) -> TensorDict:
     )
 
 
+def test_a_prompt_is_tagged_with_the_metric_groups_its_env_class_gives_its_env_args(monkeypatch):
+    class GroupedEnv:
+        @staticmethod
+        def metric_groups(env_args):
+            return (f"type/{env_args['type']}",)
+
+    monkeypatch.setattr(trainer_module.pkgutil, "resolve_name", lambda name: GroupedEnv)
+    batch = tu.get_tensordict(
+        {
+            "uid": ["a", "b", "c"],
+            "index": torch.tensor([0, 1, 2]),
+            "extra_info": [
+                {"tool_selection": ["grouped"], "env": '{"type": "grasp"}'},
+                {"tool_selection": ["grouped"], "env": '{"type": "place"}'},
+                {"index": 2},  # no tool, no env args: no groups
+            ],
+        }
+    )
+
+    assert PearTrainer._metric_groups(batch) == [["type/grasp"], ["type/place"], []]
+
+
+def test_a_row_s_task_is_the_one_its_env_class_gives_its_env_args(monkeypatch):
+    class TaskEnv:
+        @staticmethod
+        def task_path(env_args):
+            return env_args["suite"], str(env_args["task_id"])
+
+    monkeypatch.setattr(trainer_module.pkgutil, "resolve_name", lambda name: TaskEnv)
+
+    row = {"tool_selection": ["some family"], "env": '{"suite": "libero_10", "task_id": 3}'}
+    assert PearTrainer._task_path(row) == ("libero_10", "3")
+    assert PearTrainer._task_path({"index": 2}) is None  # no tool, no env args
+
+
 def test_refill_skips_the_rows_of_a_tool_at_its_cap():
     # room for 3 groups of 2 sessions, 3 sessions of the capped tool: its second row does not fit and is skipped, the
     # rows of no capped tool fill the rest
@@ -476,3 +511,100 @@ def test_setup_next_to_hybrid_replicas_starts_the_standalone_ones_after_them_wit
     trainer._setup()
 
     assert [start_rank for _, start_rank in created_configs] == [2]  # the base setup's two hybrid replicas
+
+
+REFILL_POLL_S = 0.01  # the stub replay buffer's poll interval
+REFILL_WAIT_S = 10  # how long the stub update waits for the refill to have run
+
+
+class FedReplayBuffer:
+    """A replay buffer that records the trainer's calls to keep the rollout fed, each of which sends one prompt (or
+    fails); ``reached`` is set once it was called ``calls_awaited`` times."""
+
+    poll_interval = REFILL_POLL_S
+
+    def __init__(self, calls_awaited: int, fail: bool = False) -> None:
+        self.calls_awaited = calls_awaited
+        self.fail = fail
+        self.calls: list[tuple[int, str, int]] = []
+        self.reached = threading.Event()
+
+    def keep_fed(self, global_steps: int, partition_id: str, target_count: int) -> tuple[int, int]:
+        self.calls.append((global_steps, partition_id, target_count))
+        if len(self.calls) >= self.calls_awaited:
+            self.reached.set()
+        if self.fail:
+            raise RuntimeError("the transfer queue is gone")
+        return 1, len(self.calls)
+
+
+def _updating_trainer(refill_during_update: bool, replay_buffer: FedReplayBuffer) -> PearTrainer:
+    """PEAR's trainer at step 7 with a batch of 6 groups in 2 updates of 3, without its constructor."""
+    trainer = PearTrainer.__new__(PearTrainer)
+    trainer._refill_during_update = refill_during_update
+    trainer.global_steps = 7
+    trainer.parameter_sync_step = 2
+    trainer.config = OmegaConf.create({"data": {"train_batch_size": 6}})
+    trainer.replay_buffer = replay_buffer
+    return trainer
+
+
+@pytest.fixture
+def update(monkeypatch):
+    """verl's update of the actor in the place of the workers': it lasts until the replay buffer got the calls it
+    awaits (with the refill on; at once with it off) and records whether it did."""
+    updates = []
+
+    def update_actor(self, batch, metrics):
+        timeout = REFILL_WAIT_S if self._refill_during_update else 0
+        updates.append(self.replay_buffer.reached.wait(timeout=timeout))
+        return batch
+
+    monkeypatch.setattr(trainer_base.PPOTrainer, "_update_actor", update_actor)
+    return updates
+
+
+def test_the_rollout_is_kept_fed_while_the_actor_updates_and_no_longer(update):
+    replay_buffer = FedReplayBuffer(calls_awaited=2)
+    metrics = {}
+
+    batch = _updating_trainer(True, replay_buffer)._update_actor("batch", metrics)
+
+    assert batch == "batch" and update == [True]
+    # toward the next update's groups, at the step of this one
+    assert set(replay_buffer.calls) == {(7, "train", 3)}
+    calls_n = len(replay_buffer.calls)
+    assert metrics == {
+        "training/refill_during_update/sent": calls_n,
+        "training/refill_during_update/sampleable": calls_n,
+    }
+    threading.Event().wait(10 * REFILL_POLL_S)
+    assert len(replay_buffer.calls) == calls_n  # the refill ended with the update
+
+
+def test_without_the_refill_during_update_the_rollout_drains_while_the_actor_updates(update):
+    replay_buffer = FedReplayBuffer(calls_awaited=1)
+    metrics = {}
+
+    _updating_trainer(False, replay_buffer)._update_actor("batch", metrics)
+
+    assert update == [False] and replay_buffer.calls == [] and metrics == {}
+
+
+def test_a_failed_refill_leaves_the_update_to_finish(update, monkeypatch, caplog):
+    monkeypatch.setattr(trainer_module.logger, "handlers", [caplog.handler])
+    replay_buffer = FedReplayBuffer(calls_awaited=1, fail=True)  # the first call fails, and the refill stops
+    metrics = {}
+
+    assert _updating_trainer(True, replay_buffer)._update_actor("batch", metrics) == "batch"
+
+    assert len(replay_buffer.calls) == 1
+    assert metrics["training/refill_during_update/sent"] == 0
+    assert "The refill during the update failed" in caplog.text
+
+
+def test_the_refill_during_update_requires_the_session_cap():
+    sampler = {"refill_during_update": True, "max_inflight_sessions": None}
+
+    with pytest.raises(ValueError, match="refill_during_update refills the rollout up to .*max_inflight_sessions"):
+        PearTrainer(OmegaConf.create({"trainer": {"v1": {"trainer_mode": "separate_async", "sampler": sampler}}}))

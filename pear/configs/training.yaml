@@ -25,6 +25,33 @@ algorithm:
     loss_type: reinforce
     score_centering: true
 
+# The Thinking Allowance Reward, for a 0/1 reward (TAR; pear/trainer/thinking_allowance.py). A turn may think freely up to
+# its allowance, in tokens: first_turn for an episode's first turn, later_turns for each later one. What an episode's
+# turns think beyond it, summed, is its excess E, and a success's reward becomes 1 / (1 + E / scale); its advantage is then
+# clipped at 0. A failure keeps 0. It applies after the sample: the DAPO filter and the pass rates (avg@n) see the 0/1
+# reward
+thinking_allowance:
+  scale: 0  # tokens of excess at which a success is worth a half; 0: off
+  first_turn: 3500
+  later_turns: 1000
+  think_end: "</think>"  # the token that ends a turn's thinking
+
+# Keeping a run's best weights by its rollouts' pass rate (pear/trainer/best_weights.py): the pass rate of the groups
+# judged in the last window steps, a task's over its groups, a suite's over its tasks, the run's over its suites
+# (BaseEnv.task_path). At each save, when it is the run's best, the weights of the checkpoint before (the policy behind
+# the newest of those groups) are hard-linked to <trainer.default_local_dir>/best: best/actor, what
+# scripts/export_checkpoint.sh reads (no optimizer), and best/best.json, the step and the pass rates. It needs
+# trainer.save_freq 1
+keep_best:
+  enable: false
+  window: 5
+
+# The actor's update in this many chunks of the step's batch, a train_batch call each, whose gradients add up to one
+# optimizer step, every chunk's loss normalized by the whole batch's loss tokens (PearFSDPEngine.train_batch): the same
+# update as in one call, while the actor's host memory holds one chunk at a time (its trajectories with their frames,
+# once per rank of an SP group). It needs one mini-batch and one epoch per step. 1: verl's update in one call
+actor_update_chunks: 1
+
 trainer:
   node_label: trainer  # the Ray resource of the machines the actor goes to (scripts/start_ray_node.sh)
   val_before_train: false
@@ -34,6 +61,10 @@ trainer:
   # by the next save
   save_freq: 1
   max_actor_ckpt_to_keep: 2
+  # a checkpoint's snapshot of the transfer queue (its trajectories, with their frames), from which a resumed run
+  # finishes the prompt groups in flight at its save. A storage unit pickles its data whole, a copy of it in memory
+  # while it writes: off, a resumed run skips those groups for the epoch (its loader's state counts them taken)
+  save_transfer_queue: true
   v1:
     separate_async:
       num_warmup_batches: 0

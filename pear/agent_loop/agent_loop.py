@@ -5,6 +5,7 @@ import os
 import time
 from typing import Any
 
+from pear.agent_loop import context_policy
 from pear.agent_loop.episode import EndReason, Episode
 from pear.agent_loop.protocol import InvalidAction
 from pear.agent_loop.tool_parser import NoToolCall
@@ -28,6 +29,9 @@ class PearAgentLoop(ToolAgentLoop):
     # restarts of a trajectory whose environment state was lost (its environment process crashed): a third lost run
     # in a row fails the trajectory (and so its group)
     MAX_RESTARTS = 2
+    # the context policy of the episode under way, at inference (Action-aware Context Dropping:
+    # pear/agent_loop/context_policy.py); None, the default: the full context
+    context: context_policy.ContextPolicy | None = None
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -49,6 +53,7 @@ class PearAgentLoop(ToolAgentLoop):
         # trajectory starts over in a new episode, the lost run discarded
         for restart in range(self.MAX_RESTARTS + 1):
             self.episode, self.end_reason = Episode(json.loads(kwargs["extra_info"]["env"])), None
+            self.context = context_policy.from_environment(self.tool.env_class, lambda: self.tokenizer)
             try:
                 output = await super().run(sampling_params, **kwargs)
                 break
@@ -76,6 +81,8 @@ class PearAgentLoop(ToolAgentLoop):
         # the episode's record for the val dumps and the evaluation's records, as a dict (verl ships extra_fields as
         # JSON); written only now: verl takes an empty extra_fields as the mark of the first generation
         output.extra_fields["episode"] = self.episode.record()
+        if self.context is not None:  # the tokens of each turn's prompt as the policy gave it
+            output.extra_fields["context_prompt_tokens"] = self.context.prompt_lengths
 
         # uid is the prompt's id, shared by the n trajectories of a group; global_steps is the training step (both from
         # verl's batch)
@@ -128,9 +135,14 @@ class PearAgentLoop(ToolAgentLoop):
         # generated, 0 for injected); _resume_generating left room in it, so the turn gets at least one token. A turn
         # may use all of the episode's remaining budget: there is no cap per turn
         max_tokens = self.response_budget - len(agent_data.response_mask)
-        await super()._handle_generating_state(
-            agent_data, {**sampling_params, "max_tokens": max_tokens}, ignore_termination
-        )
+        if self.context is None:
+            await super()._handle_generating_state(
+                agent_data, {**sampling_params, "max_tokens": max_tokens}, ignore_termination
+            )
+        else:
+            await self._generate_from_policy_prompt(
+                agent_data, {**sampling_params, "max_tokens": max_tokens}, ignore_termination
+            )
         await self._log_turn(agent_data)
 
         # the state the base class returned is not used: the turn's outcome is read from what it left, in this order
@@ -153,9 +165,28 @@ class PearAgentLoop(ToolAgentLoop):
 
         return AgentState.PROCESSING_TOOLS
 
+    async def _generate_from_policy_prompt(
+        self, agent_data: AgentData, sampling_params: dict[str, Any], ignore_termination: bool
+    ) -> None:
+        """The base class's generation step with the turn generated from the context policy's prompt: the replica gets
+        the policy's cut of the full context, while the turn's tokens join the full context as without a policy."""
+        prompt_ids, image_data = await self.loop.run_in_executor(
+            None, self.context.prompt, agent_data.prompt_ids, agent_data.image_data, agent_data.messages
+        )
+        start = len(agent_data.prompt_ids)
+        manager = self.server_manager
+        self.server_manager = PromptOverride(manager, prompt_ids, image_data)
+        try:
+            await super()._handle_generating_state(agent_data, sampling_params, ignore_termination)
+        finally:
+            self.server_manager = manager
+        self.context.generated_tokens(start, len(agent_data.prompt_ids))
+
     async def _handle_processing_tools_state(self, agent_data: AgentData) -> AgentState:
         with simple_timer("tool_calls", agent_data.metrics):
             action = json.loads(agent_data.tool_calls[0].arguments)
+            if self.context is not None:
+                self.context.acted(action)
             try:
                 content, result = await self.tool.step(self.episode, action)
             except InvalidAction as exc:  # the block is not a valid action: the tool's reason
@@ -240,3 +271,19 @@ class PearAgentLoop(ToolAgentLoop):
                 agent_data.image_data.extend(
                     block["image"] for block in message["content"] if block.get("type") == "image"
                 )
+
+
+class PromptOverride:
+    """A server manager whose generate calls get another prompt (token ids and images); everything else is the
+    manager's."""
+
+    def __init__(self, manager: Any, prompt_ids: list[int], image_data: list[Any]) -> None:
+        self.manager = manager
+        self.prompt_ids = prompt_ids
+        self.image_data = image_data
+
+    async def generate(self, **kwargs) -> Any:
+        return await self.manager.generate(**{**kwargs, "prompt_ids": self.prompt_ids, "image_data": self.image_data})
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.manager, name)

@@ -18,6 +18,9 @@ TARGETS = [
     "numactl",
     "station",
     "server",
+    "pear_go",
+    "pear_go_model",
+    "libero_atomic",
     "libero",
     "libero_plus",
     "libero_pro",
@@ -215,7 +218,7 @@ class Installer:
             "MACHINE_TYPE": "x86_64",
         }
 
-        for name in ("scripts", "examples/models", "3rdparty/LMCache", "pyproject.toml"):
+        for name in ("scripts", "examples/models", "examples/pear_go", "3rdparty/LMCache", "pyproject.toml"):
             source, target = REPO / name, self.tree / name
             target.parent.mkdir(parents=True, exist_ok=True)
             if source.is_dir():
@@ -379,6 +382,14 @@ def test_on_an_h100_flash_attn_3_is_built_too(installer):
     assert any("FLASH_ATTN_CUDA_ARCHS=90" in call for call in installer.calls("uv pip"))
 
 
+def test_on_a_b200_nothing_is_compiled(installer):
+    process = installer.run("verl", GPU_ARCH="10.0")
+
+    assert process.returncode == 0, process.stderr
+    assert installer.built_artifacts() == []
+    assert any(call.endswith("--no-deps --prerelease=allow flash-attn-4") for call in installer.calls("uv pip"))
+
+
 @pytest.mark.parametrize(("variables", "job_n"), [({"CPU_N": "16"}, "16"), ({"MAX_JOBS": "4"}, "4")])
 def test_a_build_takes_no_more_jobs_than_the_machine_has_cpus_or_the_caller_names(installer, variables, job_n):
     installer.run("verl", GPU_ARCH="10.3", **variables)
@@ -473,6 +484,42 @@ def test_after_its_cpu_targets_the_libero_run_only_finishes_and_checks(installer
     assert not [call for call in installer.calls("micromamba create") if "envs/mesa" in call]
     assert installer.calls("python -m pytest TREE/tests/test_training_environment_on_gpu.py")
     assert [call for call in installer.calls("python -m pear.sim.checker") if " --action " in call]
+
+
+@pytest.mark.parametrize(("variables", "gpu_test_n"), [({"GPU_ARCH": "10.0"}, 1), ({}, 0)])
+def test_pear_go_is_installed_by_one_command_which_again_only_checks(installer, variables, gpu_test_n):
+    process = installer.run("pear_go", **variables)
+
+    assert process.returncode == 0, process.stderr
+    # without a GPU the environment is made for a B200
+    assert installer.built_artifacts() == []
+    assert [call.split(" -p ")[1].split()[0] for call in installer.calls("micromamba create --no-rc")] == [
+        "WORK/envs/mesa"
+    ]
+    for _ in range(2):
+        assert len(installer.calls("python -m pear.envs.libero_atomic.episodes WORK/datasets/libero_atomic")) == 1
+        checks = installer.calls("python -m pear.sim.checker")
+        for family in ("libero", "libero_pro", "libero_atomic"):
+            assert [call for call in checks if f"envs/{family}/configs/tool_config.yaml" in call], family
+        gpu_tests = installer.calls("python -m pytest TREE/tests/test_training_environment_on_gpu.py")
+        assert len(gpu_tests) == gpu_test_n
+
+        process = installer.run("pear_go", **variables)
+
+        assert process.returncode == 0, process.stderr
+        assert not installer.calls("uvx") + installer.calls("patch") + installer.calls("curl")
+
+
+def test_the_released_model_is_the_one_its_file_names(installer):
+    model_file = (REPO / "examples/pear_go/released_model.sh").read_text()
+    repo, revision = (re.search(rf"(?m)^{name}=(.+)$", model_file)[1] for name in ("MODEL_REPO", "MODEL_REVISION"))
+
+    process = installer.run("pear_go_model")
+
+    [download] = installer.calls("uvx")
+    assert process.returncode == 0, process.stderr
+    assert f" download --repo-type model {repo} --revision {revision} --local-dir WORK/models/" in download
+    assert (installer.work_dir / "models" / repo.split("/")[1] / "config.json").exists()
 
 
 def test_the_libero_run_takes_the_model_from_the_model_s_file(installer, tmp_path):

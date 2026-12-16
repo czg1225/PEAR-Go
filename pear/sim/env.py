@@ -68,6 +68,18 @@ class BaseEnv(ABC):
         """Returns the task of an episode's env args, under which the progress panel counts its successes."""
 
     @classmethod
+    def metric_groups(cls, env_args: dict[str, Any]) -> tuple[str, ...]:
+        """Returns the groups of an episode's env args, under each of which the training reports the pass rate of its
+        prompt groups (by default none)."""
+        return ()
+
+    @classmethod
+    def task_path(cls, env_args: dict[str, Any]) -> tuple[str, ...] | None:
+        """Returns the task of an episode's env args under its suite, (suite, task), over which the training balances the
+        pass rate it keeps its best weights by (pear/trainer/best_weights.py); None (by default): not counted."""
+        return None
+
+    @classmethod
     def environment_prompt(cls, result: EnvResult) -> str:
         """Returns the family's facts for the episode of ``result``."""
         return cls.ENVIRONMENT_PROMPT

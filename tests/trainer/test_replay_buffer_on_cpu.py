@@ -251,6 +251,62 @@ def test_the_pass_rates_are_also_reported_over_each_tool_s_groups(tq_init, parti
         _clear_partition(partition_id)
 
 
+def test_the_pass_rates_are_also_reported_over_each_metric_group_s_groups(tq_init, partition_id):
+    grasp_mid = PromptSpec(uid=_uid(), status="finished", sessions=2, rewards=[1.0, 0.0])
+    grasp_start = PromptSpec(uid=_uid(), status="finished", sessions=2, rewards=[1.0, 1.0])
+    place = PromptSpec(uid=_uid(), status="finished", sessions=2, rewards=[0.0, 0.0])
+    plain = PromptSpec(uid=_uid(), status="finished", sessions=2, rewards=[1.0, 0.0])  # its env gives no groups
+    _produce(partition_id, [grasp_mid, grasp_start, place, plain]).join_and_check()
+    for spec, metric_groups in (
+        (grasp_mid, ["type/grasp", "kind/grasp_mid"]),
+        (grasp_start, ["type/grasp", "kind/grasp_start"]),
+        (place, ["type/place", "kind/place_close"]),
+    ):
+        tq.kv_put(key=spec.uid, partition_id=partition_id, tag={"metric_groups": metric_groups})
+    rb = _replay_buffer(
+        lambda num_prompts: num_prompts, rollout_n=2, trainer_mode="colocate_async", filter_groups_metric="acc"
+    )
+    try:
+        rb._sync_metadata_from_transfer_queue()
+        rb._dapo_filtered_keys(partition_id)
+        metrics = rb._pass_rate_metrics(partition_id)
+
+        prefix = rb._metrics_prefix(partition_id)
+        assert metrics[f"{prefix}/filter_groups/avg@n"] == pytest.approx((0.5 + 1.0 + 0.0 + 0.5) / 4)
+        assert {key.removeprefix(f"{prefix}/filter_groups/avg@n/"): value for key, value in metrics.items()
+                if "/avg@n/" in key} == pytest.approx(
+            {"type/grasp": 0.75, "type/place": 0.0, "kind/grasp_mid": 0.5, "kind/grasp_start": 1.0,
+             "kind/place_close": 0.0}
+        )  # fmt: skip
+    finally:
+        _clear_partition(partition_id)
+
+
+def test_each_judged_group_goes_back_to_its_task_with_its_rewards(tq_init, partition_id):
+    mixed = PromptSpec(uid=_uid(), status="finished", sessions=2, rewards=[1.0, 0.0])
+    solved = PromptSpec(uid=_uid(), status="finished", sessions=2, rewards=[1.0, 1.0])
+    untagged = PromptSpec(uid=_uid(), status="finished", sessions=2, rewards=[1.0, 0.0])  # its env names no task
+    _produce(partition_id, [mixed, solved, untagged]).join_and_check()
+    for spec, task_path in ((mixed, ["libero_goal", "3"]), (solved, ["libero_10", "7"])):
+        tq.kv_put(key=spec.uid, partition_id=partition_id, tag={"task_path": task_path})
+    observed = []
+    rb = _replay_buffer(
+        lambda num_prompts: num_prompts,
+        rollout_n=2,
+        trainer_mode="colocate_async",
+        filter_groups_metric="acc",
+        observe_group=lambda task_path, rewards: observed.append((task_path, sorted(rewards))),
+    )
+    try:
+        rb._sync_metadata_from_transfer_queue()
+        rb._dapo_filtered_keys(partition_id)
+
+        # the solved group too, which the filter leaves out of the training
+        assert sorted(observed) == [(("libero_10", "7"), [1.0, 1.0]), (("libero_goal", "3"), [0.0, 1.0])]
+    finally:
+        _clear_partition(partition_id)
+
+
 class SimulatedRollout(threading.Thread):
     """A rollout that starts every submitted group, stores one more session of each running group per tick and marks
     a group finished once all its sessions are stored; ``refill`` is the replay buffer's ``refill_fn``."""
@@ -493,3 +549,81 @@ def test_the_validation_partition_is_not_refilled_by_room():
     rb = _tool_capped_rb(refill, {"sim": 8})
 
     assert not rb._refill_free_room("val")
+
+
+class PendingRefiller:
+    """A refill whose prompts stay pending (a rollout that has yet to start them): each takes rollout_n sessions of
+    the cap's room."""
+
+    def __init__(self, partition_id: str):
+        self.partition_id = partition_id
+        self.calls: list[int] = []
+        self.uids: list[str] = []
+
+    def __call__(self, num_prompts: int) -> int:
+        self.calls.append(num_prompts)
+        for _ in range(num_prompts):
+            uid = _uid()
+            _set_prompt_status(self.partition_id, uid, "pending", global_steps=0)
+            self.uids.append(uid)
+        return num_prompts
+
+
+def _finished_with_signal(uid: str | None = None) -> PromptSpec:
+    """A finished group of 4 sessions that DAPO keeps: two solved, two not."""
+    return PromptSpec(uid=uid or _uid(), status="finished", sessions=4, rewards=[0.0, 1.0, 0.0, 1.0])
+
+
+def test_keeping_the_rollout_fed_refills_the_room_until_the_next_batch_is_sampleable(tq_init, partition_id):
+    # one sampleable group, a cap of 2 groups of 4 sessions and nothing in flight: room for 2 groups
+    _produce(partition_id, [_finished_with_signal()]).join_and_check()
+    refill = PendingRefiller(partition_id)
+    rb = _replay_buffer(refill, rollout_n=4, filter_groups_metric="acc", max_inflight_sessions=8)
+    try:
+        assert rb.keep_fed(global_steps=0, partition_id=partition_id, target_count=2) == (2, 1)
+        assert refill.calls == [2]
+        # the cap holds: no room, nothing sent
+        assert rb.keep_fed(global_steps=0, partition_id=partition_id, target_count=2) == (0, 1)
+
+        # both groups finish: room again, but the next batch is sampleable, and more would only pile up
+        _produce(partition_id, [_finished_with_signal(uid) for uid in refill.uids]).join_and_check()
+        assert rb.keep_fed(global_steps=0, partition_id=partition_id, target_count=2) == (0, 3)
+        assert refill.calls == [2]
+    finally:
+        _clear_partition(partition_id)
+
+
+def test_what_keeping_the_rollout_fed_evicted_is_reported_by_the_next_sample(tq_init, partition_id):
+    # an all-solved group DAPO evicts and one with signal, under a cap of one group of 2 sessions
+    solved = PromptSpec(uid=_uid(), status="finished", sessions=2, rewards=[1.0, 1.0])
+    mixed = PromptSpec(uid=_uid(), status="finished", sessions=2, rewards=[0.0, 1.0])
+    _produce(partition_id, [solved, mixed]).join_and_check()
+    refill = PendingRefiller(partition_id)
+    rb = _replay_buffer(refill, rollout_n=2, filter_groups_metric="acc", max_inflight_sessions=2)
+    prefix = rb._metrics_prefix(partition_id)
+    try:
+        # the solved group evicted, its room refilled
+        assert rb.keep_fed(global_steps=0, partition_id=partition_id, target_count=2) == (1, 1)
+
+        _, metrics = rb.sample(global_steps=0, partition_id=partition_id, batch_size=1)
+        assert metrics[f"{prefix}/filter_groups/evicted_samples"] == 1
+        # the groups judged meanwhile are this sample's
+        assert metrics[f"{prefix}/filter_groups/avg@n"] == pytest.approx((1.0 + 0.5) / 2)
+
+        [refilled] = refill.uids
+        _produce(
+            partition_id, [PromptSpec(uid=refilled, status="finished", sessions=2, rewards=[0.0, 1.0])]
+        ).join_and_check()
+        _, metrics = rb.sample(global_steps=0, partition_id=partition_id, batch_size=1)
+        assert f"{prefix}/filter_groups/evicted_samples" not in metrics  # reported once
+    finally:
+        _clear_partition(partition_id)
+
+
+def test_keeping_the_validation_partition_fed_sends_nothing():
+    def refill(num_prompts, **kwargs):
+        raise AssertionError("the session cap is the training partition's")
+
+    rb = _tool_capped_rb(refill, {"sim": 8})
+
+    assert rb._fill_free_room("val") == 0

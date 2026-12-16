@@ -73,6 +73,8 @@ class Document:
 
     FENCE = "```"
     LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
+    HTML_LINK = re.compile(r'(?:href|src|srcset)="([^"]+)"')
+    HTML_ANCHOR = re.compile(r'<a id="([^"]+)">')
     CODE_SPAN = re.compile(r"`([^`]+)`")
     URL = re.compile(r"^[a-z]+://")
     # a path from the repository's root, with <placeholders> and globs; not the tail of a longer path
@@ -108,7 +110,8 @@ class Document:
             else:
                 if line.startswith("#"):
                     self.anchors.add(self.anchor(line.lstrip("#")))
-                self.links += self.LINK.findall(line)
+                self.anchors |= set(self.HTML_ANCHOR.findall(line))
+                self.links += self.LINK.findall(line) + self.HTML_LINK.findall(line)
                 self.code += self.CODE_SPAN.findall(line)
 
     def dead_links(self) -> list[str]:
@@ -276,6 +279,7 @@ def test_a_document_with_a_path_a_link_and_names_the_tree_lacks_has_each_reporte
     page = tmp_path / "page.md"
     page.write_text(
         "See [the page](missing.md) and [a heading](#no-such-heading).\n"
+        '<img src="missing.png">\n'
         "`pear/no_such_module.py` reads `PEAR_NO_SUCH_VARIABLE`.\n"
         "```bash\n"
         "python -m pear.no_such_module --no-such-option trainer.no_such_key=1\n"
@@ -283,7 +287,7 @@ def test_a_document_with_a_path_a_link_and_names_the_tree_lacks_has_each_reporte
     )
     document = Document(page)
 
-    assert document.dead_links() == ["missing.md", "#no-such-heading"]
+    assert document.dead_links() == ["missing.md", "#no-such-heading", "missing.png"]
     assert document.missing_paths() == ["pear/no_such_module.py"]
     assert document.variables() - tree.words == {"PEAR_NO_SUCH_VARIABLE"}
     assert document.options() - tree.options == {"--no-such-option"}

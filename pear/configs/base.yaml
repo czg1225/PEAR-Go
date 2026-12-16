@@ -14,6 +14,10 @@ run_sizes:
   # decoding slots per session a replica holds on average: a replica's share of the sessions drifts above the mean
   seqs_per_session: 2
   seqs_per_agent_worker: 8  # decoding slots per agent-loop process (templating, image processing, the calls)
+# A Ray resource (scripts/start_ray_node.sh's EXTRA_RESOURCES): the agent-loop processes, which hold the sessions'
+# messages and images in host memory, go only to the machines that offer it (pear/agent_loop/manager.py); null:
+# round-robin over all machines, as verl places them
+agent_loop_node_resource: null
 
 algorithm:
   adv_estimator: grpo  # a sample's advantage within its group: no critic
@@ -36,6 +40,10 @@ trainer:
       # instead of a new batch every step. Every group counts as rollout.n sessions; within it a tool's sessions stay
       # under what its family's servers take at once (its tool config). null: no cap
       max_inflight_sessions: null
+      # Whether the replay buffer also refills the rollout up to that cap while the actor updates, until the next
+      # step's groups are sampleable: generation goes on through the update instead of draining. The groups sent then
+      # train a step later. It requires the cap
+      refill_during_update: false
 
 data:
   custom_cls:  # the episodes: episode files turned into rows

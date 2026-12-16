@@ -4,7 +4,8 @@
 # FlashInfer's precompiled kernels, flash-attn and the patched LMCache wheel (3rdparty/LMCache).
 #   WORK_DIR=<work dir> bash scripts/install.sh verl
 #   NO_GPU=1: without what is compiled for a GPU, which is what the CPU tests need
-#   CUDA_ARCH=<compute capability>: the GPU to compile for (10.3 a GB300, 9.0 an H100) when it is not the machine's own
+#   CUDA_ARCH=<compute capability>: the GPU to compile for (10.0 a B200, 10.3 a GB300, 9.0 an H100) when it is not the
+#     machine's own. For a B200 nothing is compiled: its recipes run flash-attn 4, a wheel, and no LMCache
 #   MAX_JOBS=<n>: the parallel compile jobs of every source build
 set -euo pipefail
 
@@ -173,14 +174,18 @@ if [ -z "${NO_GPU:-}" ]; then
   # where the environment's CUDA wheels put the toolkit, among the packages of its Python
   CUDA_TOOLKIT=$("$PYTHON" -c "import sysconfig; print(sysconfig.get_paths()['purelib'])")/nvidia/cu13
   install_cuda_toolkit
-  install_flash_attn_2
+  if [ "$CUDA_ARCH" != "$B200_CUDA_ARCH" ]; then
+    install_flash_attn_2
+  fi
   # flash-attn 4 (CuTe DSL kernels, Blackwell) for the actor. Without its dependencies: its apache-tvm-ffi requirement
   # conflicts with vLLM's, and the CuTe DSL comes at the version of overrides.txt. Its pinned version is a pre-release.
   uv pip install --python "$PYTHON" --no-deps --prerelease=allow flash-attn-4
   if [ "$CUDA_ARCH" = "$HOPPER_CUDA_ARCH" ]; then
     install_flash_attn_3
   fi
-  install_lmcache
+  if [ "$CUDA_ARCH" != "$B200_CUDA_ARCH" ]; then
+    install_lmcache
+  fi
 fi
 # The environment's test, under the variables its processes run with: FlashInfer makes its workspace when it is
 # imported, under the home directory unless they name another place.

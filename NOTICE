@@ -1,3 +1,10 @@
+PEAR-Go
+Copyright contributors to the PEAR-Go project
+
+This product is derived from PEAR (https://github.com/mit-han-lab/pear), Copyright contributors to the PEAR project,
+licensed under the Apache License, Version 2.0. It adds the atomic tasks of LIBERO-Atomic, the Thinking Allowance
+Reward, Action-aware Context Dropping, and the scripts under examples/pear_go. PEAR's own notice follows.
+
 PEAR
 Copyright contributors to the PEAR project
 

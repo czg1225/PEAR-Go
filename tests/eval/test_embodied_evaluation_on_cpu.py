@@ -11,6 +11,7 @@ from omegaconf import OmegaConf
 
 from pear.eval import embodied
 from pear.eval.embodied import EmbodiedEvaluation, EmbodiedEvaluationTrainer
+from pear.eval.summary import summarize
 from pear.trainer.replay_buffer import PearReplayBuffer
 from verl.utils.tensordict_utils import list_of_dict_to_tensordict
 
@@ -83,11 +84,14 @@ class EndedEpisodes:
         for index in range(episode_n):
             uid = uuid.uuid4().hex
             response = list(range(1, 4 + index))
+            # a turn of 2 tokens, an observation of 1, then a turn of the rest (none for the first episode)
+            response_mask = [1, 1, 0] + [1] * index
             rm_scores = torch.zeros(len(response))
             rm_scores[-1] = float(index)
             field = {
                 "prompts": torch.tensor(PROMPT),
                 "responses": torch.tensor(response),
+                "response_mask": torch.tensor(response_mask),
                 "rm_scores": rm_scores,
                 "num_turns": 3 + index,
                 "uid": uid,
@@ -112,6 +116,11 @@ class EndedEpisodes:
                 "score": float(index),
                 "num_turns": 3 + index,
                 "extra_fields": {"episode": {"task": index}},
+                "tokens": {
+                    "prompt": len(PROMPT),
+                    "generated": [2, index] if index else [2],
+                    "context": [len(PROMPT), len(PROMPT) + 3] if index else [len(PROMPT)],
+                },
                 "input": " ".join(str(token) for token in PROMPT),
                 "output": " ".join(str(token) for token in response),
             }
@@ -179,6 +188,8 @@ def test_records_read_the_trajectories_as_the_agent_loop_stores_them(tq_init, re
         field = {
             "prompts": torch.tensor(PROMPT),
             "responses": torch.arange(1, length + 1),
+            # a turn, an observation token, a last turn of one token
+            "response_mask": torch.tensor([1] * (length - 2) + [0, 1]),
             "rm_scores": rm_scores,
             "num_turns": 3 + i,
             "uid": uid,
@@ -201,6 +212,11 @@ def test_records_read_the_trajectories_as_the_agent_loop_stores_them(tq_init, re
     assert records[1]["extra_fields"] == {"episode": {"task": 1}}
     assert records[0]["input"] == "7 8"
     assert records[1]["output"] == " ".join(str(t) for t in range(1, response_lengths[1] + 1))
+    # the turns are the runs of the response mask's 1s; a turn's context, the prompt and the response before it
+    assert [r["tokens"] for r in records] == [
+        {"prompt": len(PROMPT), "generated": [length - 2, 1], "context": [len(PROMPT), len(PROMPT) + length - 1]}
+        for length in response_lengths
+    ]
     tq.kv_clear(keys=keys, partition_id=partition_id)
 
 
@@ -269,6 +285,11 @@ def test_the_records_hold_each_episode_and_the_summary_their_scores_by_data_sour
         [{"env": 1}, {}, {}],
         ["in"] * 3,
         ["o1", "o2", "o3"],
+        [
+            {"prompt": 10, "generated": [4, 2], "context": [10, 20]},
+            {"prompt": 10, "generated": [6], "context": [10]},
+            {"prompt": 12, "generated": [3, 5], "context": [12, 30]},
+        ],
     )
 
     assert records[1] == {
@@ -278,15 +299,30 @@ def test_the_records_hold_each_episode_and_the_summary_their_scores_by_data_sour
         "score": 0.0,
         "num_turns": 4,
         "extra_fields": {},
+        "tokens": {"prompt": 10, "generated": [6], "context": [10]},
         "input": "in",
         "output": "o2",
     }
-    assert EmbodiedEvaluationTrainer.summarize(STEP, records) == {
+    # a context policy's cut prompts (context_prompt_tokens) are the context a turn used; the full context besides
+    records[2]["extra_fields"] = {"context_prompt_tokens": [12, 18]}
+    summary = summarize(STEP, records)
+    assert {key: value for key, value in summary.items() if key != "by_data_source"} == {
         "step": STEP,
         "episodes": 3,
         "score": 2 / 3,
-        "by_data_source": {"suite_a": {"episodes": 2, "score": 0.5}, "suite_b": {"episodes": 1, "score": 1.0}},
+        "tokens": {
+            "generated_per_episode": (6 + 6 + 8) / 3,
+            "generated_per_success": (6 + 8) / 2,
+            "context_per_turn": (10 + 20 + 10 + 12 + 18) / 5,
+            "full_context_per_turn": (10 + 20 + 10 + 12 + 30) / 5,
+            "peak_context_per_episode": (22 + 16 + 23) / 3,
+        },
     }
+    assert {source: (s["episodes"], s["score"]) for source, s in summary["by_data_source"].items()} == {
+        "suite_a": (2, 0.5),
+        "suite_b": (1, 1.0),
+    }
+    assert summary["by_data_source"]["suite_b"]["tokens"]["context_per_turn"] == 15
     assert EmbodiedEvaluationTrainer.to_json(np.array([1, 2])) == [1, 2]
 
 
@@ -305,7 +341,7 @@ def test_an_episode_s_record_is_in_the_file_as_soon_as_it_is_sampled(tq_init, tm
     assert len(records) == 3
     assert {record["uid"]: record for record in records} == episodes.records
     summary = json.loads((tmp_path / f"eval_{STEP}_summary.json").read_text())
-    assert summary == EmbodiedEvaluationTrainer.summarize(STEP, list(episodes.records.values()))
+    assert summary == summarize(STEP, list(episodes.records.values()))
 
 
 def test_an_evaluation_that_ends_early_keeps_the_records_of_its_finished_episodes(tq_init, tmp_path):
@@ -321,3 +357,28 @@ def test_an_evaluation_that_ends_early_keeps_the_records_of_its_finished_episode
     assert all(record == episodes.records[record["uid"]] for record in records)
     # its absence marks the evaluation as unfinished
     assert not (tmp_path / f"eval_{STEP}_summary.json").exists()
+
+
+def test_past_eval_submit_until_no_episode_starts(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(embodied, "time", types.SimpleNamespace(time=lambda: now[0]))
+    trainer = RecordingTrainer(rows=3)
+    trainer.submit_until = 200.0
+
+    assert trainer._add_prompts_to_generate(2) == 2
+    now[0] = 200.0
+    assert trainer._add_prompts_to_generate(2) == 0
+    assert trainer.submitted_n == 2
+
+
+def test_past_eval_submit_until_the_evaluation_ends_once_the_started_episodes_are_recorded(tq_init, tmp_path):
+    # 2 of the 5 episodes had started by then, and both have ended
+    episodes = EndedEpisodes(2)
+    evaluation = QueueEvaluation(tmp_path, episode_n=5, replay_buffer=WatchedReplayBuffer(tmp_path))
+    evaluation.submit_until, evaluation.submitted_n = 0.0, 2
+
+    evaluation.fit(agent_loop_manager=None)
+
+    records = [json.loads(line) for line in (tmp_path / f"eval_{STEP}.jsonl").read_text().splitlines()]
+    assert {record["uid"]: record for record in records} == episodes.records
+    assert json.loads((tmp_path / f"eval_{STEP}_summary.json").read_text())["episodes"] == 2

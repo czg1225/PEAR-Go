@@ -64,12 +64,13 @@ class RecipeDryRun:
     for the verl checkout step."""
 
     GPUS = ("gb300", "h100")  # what a recipe's GPU may be
-    RAY_LAUNCH_MARK = "ray_kwargs.ray_init.runtime_env"  # in the text of a recipe that launches on a Ray cluster
+    RAY_LAUNCH_MARK = "-m pear.monitor.progress_panel"  # in the text of a recipe that launches on a Ray cluster
     PANEL_MODULE = "pear.monitor.progress_panel"  # the progress panel a recipe starts beside its launch
     # a cluster of 4 GPU machines and 2 simulator machines: 2 trainer and 2 rollout machines for a training, 4 rollout
     # machines for an evaluation
     TRAINING_CLUSTER = {"TRAINER_NNODES": "2", "ROLLOUT_NNODES": "2", "SIM_NNODES": "2"}
     EVALUATION_CLUSTER = {"ROLLOUT_NNODES": "4", "SIM_NNODES": "2"}
+    PEAR_GO_RECIPE = "examples/pear_go/recipe.sh"  # the training of PEAR-Go's stages
     EVAL_STEP = "1"  # an evaluation's checkpoint step
     TIMEOUT_S = 120  # for a recipe to reach its launch
     PANEL_WAIT_S = 30  # for the panel's record to be there when a launch has made its own
@@ -78,14 +79,15 @@ class RecipeDryRun:
     # variables of the driver's environment that are the sandbox's or the shell's own, not the recipe's
     OWN_VARIABLE_PREFIX = "PEAR_DRY_RUN_"
     SHELL_VARIABLES = ("PWD", "OLDPWD", "SHLVL", "_")
-    # The training environment's python: a -c program runs for real, a module's launch is recorded (its arguments and
-    # its environment, NUL-separated) instead of started. A launch ends after the panel beside it is recorded.
+    # The training environment's python: a -c program and the module that counts an evaluation's episodes run for real,
+    # any other module's launch is recorded (its arguments and its environment, NUL-separated) instead of started. A
+    # launch ends after the panel beside it is recorded.
     PYTHON = """#!/bin/bash
-case "$1" in
-  -c)
+case "$1 $2" in
+  "-c "* | "-m pear.eval.parts")
     exec "$PEAR_DRY_RUN_PYTHON" "$@"
     ;;
-  -m)
+  "-m "*)
     module=$2
     record=$PEAR_DRY_RUN_DIR/$module
     shift 2
@@ -134,19 +136,39 @@ esac
             path.chmod(0o755)
 
     @classmethod
+    def is_training(cls, recipe: str) -> bool:
+        """Whether a recipe trains: one of a model's train/, or PEAR-Go's."""
+        return Path(recipe).parent.name == "train" or recipe == cls.PEAR_GO_RECIPE
+
+    def recipe_variables(self, recipe: str) -> dict[str, str]:
+        """What a recipe requires beside the cluster, the model and the run: for PEAR-Go's the tasks and their episodes,
+        a file of the tree in the place of the one the installer writes."""
+        if recipe != self.PEAR_GO_RECIPE:
+            return {}
+
+        episodes = self.tree / "pear" / "envs" / "libero_atomic" / "configs" / "trial_starts.json"
+        return {"TASKS": "atomic", "EPISODES": str(episodes)}
+
+    @classmethod
     def recipes(cls, root: Path) -> list[str]:
         """The tree's recipes that launch on a Ray cluster, by their paths in it."""
         scripts = sorted((root / "examples").rglob("*.sh"))
 
         return [str(script.relative_to(root)) for script in scripts if cls.RAY_LAUNCH_MARK in script.read_text()]
 
-    def run(self, recipe: str, gpu: str, user_variables: dict[str, str] | None = None) -> RecipeLaunch:
-        """The launch of ``recipe`` on a cluster of ``gpu`` machines, with the ``user_variables`` a user gave it."""
+    def run(
+        self,
+        recipe: str,
+        gpu: str,
+        user_variables: dict[str, str | None] | None = None,
+        arguments: tuple[str, ...] = (),
+    ) -> RecipeLaunch:
+        """The launch of ``recipe`` on a cluster of ``gpu`` machines, with the ``user_variables`` (None: one the dry run
+        gives is left out) and the ``arguments`` a user gave it."""
         name = f"{Path(recipe).stem}.{gpu}"
         record_dir = self.sandbox / "records" / name
         record_dir.mkdir(parents=True)
-        # a recipe of a model's train/ is a training
-        cluster = self.TRAINING_CLUSTER if Path(recipe).parent.name == "train" else self.EVALUATION_CLUSTER
+        cluster = self.TRAINING_CLUSTER if self.is_training(recipe) else self.EVALUATION_CLUSTER
         variables = {
             "WORK_DIR": str(self.work_dir),
             "VERL_ENV": str(self.verl_env),
@@ -156,6 +178,7 @@ esac
             "GPU": gpu,
             "EVAL_STEP": self.EVAL_STEP,
             **cluster,
+            **self.recipe_variables(recipe),
             **(user_variables or {}),
         }
         own_variables = {
@@ -167,8 +190,12 @@ esac
         }
 
         process = subprocess.run(
-            ["bash", str(self.tree / recipe)],
-            env={"PATH": f"{self.stand_ins}{os.pathsep}{self.SYSTEM_PATH}", **variables, **own_variables},
+            ["bash", str(self.tree / recipe), *arguments],
+            env={
+                "PATH": f"{self.stand_ins}{os.pathsep}{self.SYSTEM_PATH}",
+                **{name: value for name, value in variables.items() if value is not None},
+                **own_variables,
+            },
             capture_output=True,
             text=True,
             timeout=self.TIMEOUT_S,

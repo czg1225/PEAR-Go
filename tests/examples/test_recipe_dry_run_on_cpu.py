@@ -36,6 +36,7 @@ FAMILY_VARIABLES = {
         "MAGICK_HOME",
     ),
     "pear.envs.libero_pro.env.LiberoProEnv": ("LIBERO_MESA_DIR", "LIBERO_PYTHON", "LIBERO_CONFIG_PATH"),
+    "pear.envs.libero_atomic.env.AtomicTaskEnv": ("LIBERO_MESA_DIR", "LIBERO_PYTHON", "LIBERO_CONFIG_PATH"),
     "pear.envs.robodojo.env.RoboDojoEnv": (),
     "pear.envs.robolab.env.RoboLabEnv": (),
 }
@@ -47,6 +48,8 @@ SIZE_KEYS = (
     "trainer.v1.sampler.max_inflight_sessions",
 )
 TRAINING_SIZES = {
+    "recipe.gb300": (128, 16, 256),
+    "recipe.h100": (128, 16, 256),
     "run_stage1.gb300": (128, 64, 256),
     "run_stage1.h100": (128, 64, 256),
     "run_stage2.gb300": (64, 32, 128),
