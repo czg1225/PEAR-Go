@@ -280,7 +280,8 @@ bash examples/pear_go/eval.sh libero_plus $MODEL     # LIBERO-Plus, 10,030 episo
 bash examples/pear_go/eval.sh libero $MODEL --acd    # any of them with Action-aware Context Dropping
 ```
 
-- `--episodes 40` runs only 40 episodes, evenly spaced over the benchmark.
+- For a quick try, add `--episodes 40`. It runs 40 episodes instead of all, spread over the whole benchmark. On LIBERO
+  that is one episode of each task.
 - An evaluation that was cut short goes on with the same command.
 - On 8 x B200, our model takes about 2.5 hours on LIBERO, 6 on LIBERO-PRO and 10 on LIBERO-Plus.
 
