@@ -5,7 +5,7 @@
   <img alt="PEAR-Go" src="docs/assets/pear_go_logo_light.svg" width="420">
 </picture>
 
-# Learning to Use Robots Efficiently
+## Learning to Use Robots Efficiently
 
 <p>
   <a href="LICENSE">
