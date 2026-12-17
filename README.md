@@ -59,7 +59,7 @@ https://github.com/user-attachments/assets/8c0f9200-e471-4f98-b29d-33727621a890
 <div align="center">
   <img src="docs/assets/atomic_tasks.png" width="95%" />
   <br>
-  <em>Atomic-Task Training splits a demonstration trajectory into short tasks that can be verified automatically.</em>
+  <em>Atomic-Task Training cuts a demonstration into atomic tasks and starts them from several states along its trajectory (1–5).</em>
 </div>
 
 ---
@@ -87,8 +87,12 @@ and two camera frames, thinks, and answers with the next motion. Reinforcement l
 such agents well, but at a high cost. PEAR-Go lowers this cost with three methods.
 
 **1. Atomic-Task Training.** At first the base model almost never solves a full task, so it almost never sees a reward.
-We split demonstrations into short tasks such as *pick up the soup*, each with its own success check, and train on them
-first. The demonstrations only provide the states where these tasks start. The model never imitates their actions.
+We therefore train it on atomic tasks first. Each training demonstration is cut at its gripper actions into short tasks,
+such as *pick up the soup* and *place it in the basket*, each with its own instruction and success check. Every one of
+them then gets **several start states along the demonstrated trajectory**: grasping starts at the beginning or halfway
+through the reach, and placing starts when the object has just been grasped, has been lifted, or is halfway through the
+carry. The simulator restores each state directly, so the model can practice placing before it has learned to grasp. The
+demonstrations only provide these start states. The model never imitates their actions.
 
 **2. Thinking Allowance Reward (TAR).** Every turn may think freely up to an allowance. Only the thinking beyond it makes
 a success worth less. The model learns to think briefly without losing success.
