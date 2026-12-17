@@ -15,7 +15,8 @@ MODEL_HINT="Stage 2 makes them: bash examples/pear_go/export.sh stage2_short_tas
 EPISODES_HINT="It comes with the repository"
 
 # ---- the training: GRPO on BATCH groups of N episodes a step ----
-STEPS=${STEPS:-105}
+# our run for the paper took 105
+STEPS=${STEPS:-200}
 BATCH=${BATCH:-128}
 N=${N:-8}
 # keeps the weights with the best pass rate of the training's own episodes in RUN/ckpt/best: the released model's are

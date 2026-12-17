@@ -16,7 +16,8 @@ MODEL_HINT="Stage 1 makes them: bash examples/pear_go/export.sh stage1_atomic_16
 EPISODES_HINT="It comes with the repository"
 
 # ---- the training: GRPO on BATCH groups of N episodes a step ----
-STEPS=${STEPS:-93}
+# our run for the paper took 93
+STEPS=${STEPS:-200}
 BATCH=${BATCH:-128}
 N=${N:-8}
 # true: keeps the weights with the best pass rate of the training's own episodes in RUN/ckpt/best

@@ -181,15 +181,17 @@ bash scripts/install.sh robolab        # RoboLab-120
 
 Training has three stages. Each one starts from the weights of the stage before.
 
-| Stage | Trains on | 8 GPUs (one machine) | 16 GPUs (two machines) | Steps | B200 GPU-hours |
+| Stage | Trains on | 8 GPUs (one machine) | 16 GPUs (two machines) | Steps we ran | B200 GPU-hours |
 | --- | --- | --- | --- | ---: | ---: |
 | 1 | Atomic tasks of all four suites | `stage1_atomic_8gpu` | `stage1_atomic_16gpu` | 195 | 768 |
 | 2 | Full tasks of Spatial, Object and Goal | `stage2_short_tasks_8gpu` | `stage2_short_tasks_16gpu` | 93 | 768 |
 | 3 | Full tasks of all four suites | `stage3_all_tasks_8gpu` | `stage3_all_tasks_16gpu` | 105 | 1,536 |
 
-The 16-GPU configs are the ones of the paper, and the hours are theirs. The 8-GPU configs train with the same batch,
-rewards and steps. They take longer, because only a third as many GPUs generate the episodes.
-[Training](docs/training.md#hardware) says what we tested on 8 GPUs.
+The last two columns are our runs for the paper, on 16 GPUs. They are not limits: every config trains for 200 steps by
+default. Set `STEPS` to train shorter or longer, such as `STEPS=93` for stage 2 as we ran it.
+
+The 8-GPU configs train with the same batch and rewards as the 16-GPU ones. They take longer, because only a third as
+many GPUs generate the episodes. [Training](docs/training.md#hardware) says what we tested on 8 GPUs.
 
 ### 1. Check the Machine
 
@@ -255,7 +257,7 @@ RUN=$WORK_DIR/runs/my_run TAR_SCALE=4000 bash examples/pear_go/train.sh stage1_a
 | `TAR_SCALE` | TAR: excess thinking at which a success is worth a half. `0` turns TAR off | 8,000 | 16,000 | 16,000 |
 | `MAX_RESPONSE` | Truncation length: an episode that uses it up fails | 32,000 | 48,000 | 64,000 |
 | `BATCH`, `N` | Groups per step and episodes per group | 128, 8 | 128, 8 | 128, 8 |
-| `STEPS` | Training steps | 195 | 93 | 105 |
+| `STEPS` | Training steps. Our runs took 195, 93 and 105 | 200 | 200 | 200 |
 | `MODEL`, `EPISODES` | The weights to start from and the episodes to train on | | | |
 
 [Training](docs/training.md) covers the rest: memory, other GPUs, your own tasks and troubleshooting.

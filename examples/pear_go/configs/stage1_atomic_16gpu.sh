@@ -16,7 +16,8 @@ MODEL_HINT="Download them: bash scripts/download_model.sh"
 EPISODES_HINT="Download them: bash scripts/install.sh libero_atomic"
 
 # ---- the training: GRPO on BATCH groups of N episodes a step ----
-STEPS=${STEPS:-195}
+# our run for the paper took 195
+STEPS=${STEPS:-200}
 BATCH=${BATCH:-128}
 N=${N:-8}
 KEEP_BEST=${KEEP_BEST:-false}

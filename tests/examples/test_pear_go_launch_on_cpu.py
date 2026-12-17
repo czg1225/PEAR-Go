@@ -27,22 +27,22 @@ CONFIGS = sorted(path.stem for path in CONFIG_DIR.glob("*.sh"))
 STAGES = ("stage1_atomic", "stage2_short_tasks", "stage3_all_tasks")
 RUNTIME_ENV = "ray_kwargs.ray_init.runtime_env.env_vars"
 ROLLOUT = "actor_rollout_ref.rollout"
-# what the paper's three stages train with, by the config's keys
+# what the three stages train with, by the config's keys: the paper's settings, but for the steps
 STAGE_SETTINGS = {
     "stage1_atomic": {
-        "trainer.total_training_steps": 195,
+        "trainer.total_training_steps": 200,
         "thinking_allowance": {"scale": 8000, "first_turn": 3500, "later_turns": 1000, "think_end": "</think>"},
         "data.max_response_length": 32000,
         "keep_best.enable": False,
     },
     "stage2_short_tasks": {
-        "trainer.total_training_steps": 93,
+        "trainer.total_training_steps": 200,
         "thinking_allowance": {"scale": 16000, "first_turn": 3500, "later_turns": 1000, "think_end": "</think>"},
         "data.max_response_length": 48000,
         "keep_best.enable": False,
     },
     "stage3_all_tasks": {
-        "trainer.total_training_steps": 105,
+        "trainer.total_training_steps": 200,
         "thinking_allowance": {"scale": 16000, "first_turn": 3500, "later_turns": 1000, "think_end": "</think>"},
         "data.max_response_length": 64000,
         "keep_best.enable": True,
