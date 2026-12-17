@@ -11,7 +11,8 @@
 # The same command goes on with an evaluation that was cut short. Options:
 #   --acd             drop the context as ACD does (pear/agent_loop/context_policy.py)
 #   --context <name>  another context policy of that module: last_1, last_4, ...
-#   --episodes <k>    only k of the benchmark's episodes, evenly spaced
+#   --episodes <k>    only k of the benchmark's episodes, evenly spaced; with robolab k of its tasks, 10 rollouts each
+#                     or N of them with the variable N
 #   --run <dir>       the run directory, by default WORK_DIR/runs/eval_<benchmark>_<model>[_<context>]
 #   --hours <h>       start no episode after h hours: a job with a time limit then ends with whole episodes
 #   --shard <i>/<n>   only part i of n of the episodes, to share an evaluation between n machines

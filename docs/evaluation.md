@@ -62,7 +62,13 @@ bash examples/pear_go/eval.sh robolab $MODEL --join <first machine ip>   # on th
 The second machine needs glibc 2.35 or newer (Ubuntu 22.04 has it) and a working Vulkan driver. With driver 595 on our
 B200 machines, Isaac Sim needed the workaround of
 [IsaacSim#568](https://github.com/isaac-sim/IsaacSim/issues/568). We ran the simulators in a container with it, which is
-not part of this repository. Try a few episodes first with `--episodes 8`.
+not part of this repository.
+
+Here `--episodes` counts tasks, and each task is played ten times. For a first try, play eight tasks once each:
+
+```bash
+N=1 bash examples/pear_go/eval.sh robolab $MODEL --episodes 8 --run $WORK_DIR/runs/robolab_test
+```
 
 ## Other Models
 
