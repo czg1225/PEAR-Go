@@ -1,6 +1,11 @@
 <div align="center">
 
-# 🤖 PEAR-Go: Learning to Use Robots Efficiently
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/pear_go_logo_dark.svg">
+  <img alt="PEAR-Go" src="docs/assets/pear_go_logo_light.svg" width="420">
+</picture>
+
+# Learning to Use Robots Efficiently
 
 <p>
   <a href="LICENSE">
