@@ -29,8 +29,7 @@ https://github.com/user-attachments/assets/8c0f9200-e471-4f98-b29d-33727621a890
 > **PEAR-Go: Learning to Use Robots Efficiently**  
 > [Zigeng Chen](https://czg1225.github.io/chenzigeng99/)\*, [Zhenxiong Tan](https://github.com/Yuanshi9815)\*, [Ruonan Yu](https://scholar.google.com/citations?user=UHP95egAAAAJ&hl=en)\*, [Xinchao Wang](https://sites.google.com/site/sitexinchaowang/)†  
 > National University of Singapore  
-> \* Equal contribution, † Corresponding author  
-> Paper: [arXiv](https://github.com/czg1225/PEAR-Go)
+> \* Equal contribution, † Corresponding author
 
 ---
 
@@ -38,7 +37,7 @@ https://github.com/user-attachments/assets/8c0f9200-e471-4f98-b29d-33727621a890
 
 ## ⭐ Updates
 
-- **[December 2026]**: Paper, code, model and dataset are released.
+- **[December 17, 2026]**: Code, model and dataset are available.
 
 ---
 
