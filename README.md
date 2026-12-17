@@ -22,7 +22,7 @@
   </a>
 </p>
 
-<p><strong>PEAR-Go is an efficient post-training framework for robot-use agents that achieves superior performance while reducing both training and inference costs by 80%.</strong></p>
+<p><strong>PEAR-Go is an efficient post-training framework for robot-use agents.</strong></p>
 
 </div>
 
