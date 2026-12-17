@@ -99,13 +99,21 @@ drops the thinking and the frames of that subtask and keeps every state and ever
 
 ## 💻 Model and Dataset
 
-| Model | Description | Source Model | Link |
-| --- | --- | --- | --- |
-| 🤖 PEAR-Go-27B-LIBERO | Controls a Franka arm on LIBERO, the final model of the three stages below. | Qwen3.8-27B | [Hugging Face](https://huggingface.co/Zigeng/PEAR-Go-27B-LIBERO) |
+### 🤖 [PEAR-Go-27B-LIBERO](https://huggingface.co/Zigeng/PEAR-Go-27B-LIBERO)
 
-| Dataset | Description | Link |
-| --- | --- | --- |
-| 📊 LIBERO-Atomic | 12,492 start states of atomic tasks from all 40 LIBERO tasks, each with its instruction and its success check. | [Hugging Face](https://huggingface.co/datasets/Zigeng/LIBERO-Atomic) |
+A 27B vision-language model that controls a Franka arm directly. It is the final model of the three training stages below.
+
+- **Base model**: [Qwen3.8-27B](https://huggingface.co/Qwen/Qwen3.8-27B), trained with reinforcement learning alone
+- **Result**: 76.5% success on LIBERO with 13.0k generated tokens per episode
+- **License**: Apache-2.0
+
+### 📊 [LIBERO-Atomic](https://huggingface.co/datasets/Zigeng/LIBERO-Atomic)
+
+12,492 short tasks from all 40 LIBERO tasks. Each one has a start state, an instruction and an automatic success check.
+
+- **Tasks**: 5,872 grasp, 5,733 place and 887 others (turn on, open, close, push)
+- **Use**: the first training stage, or any reinforcement learning on short robot tasks
+- **License**: CC BY 4.0
 
 ---
 
