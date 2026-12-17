@@ -38,8 +38,9 @@ Training is asynchronous. The vLLM replicas generate episodes all the time, and 
 | `hydra/` | The full configuration of every launch |
 | `memory_*.log`, `ray_*.log` | The host memory and the Ray log of each machine |
 
-**Resume.** The command of a run also resumes it, from its latest checkpoint. To start again from nothing, remove the
-run directory or give another one as `RUN`.
+**Resume.** The command of a run also resumes it, from its latest checkpoint. With two machines, give it again on both.
+When the first machine stops or crashes, the command on the second one ends by itself within about three minutes. Wait
+for it before you start again. To start from nothing, remove the run directory or give another one as `RUN`.
 
 **Export.** `examples/pear_go/export.sh <config>` writes the weights as a Hugging Face model directory: the best ones if
 the run kept them, otherwise the latest. Add a step, such as `93`, to choose a checkpoint that is still in `ckpt/`.
