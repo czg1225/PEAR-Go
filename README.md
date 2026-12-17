@@ -6,11 +6,14 @@
   <a href="LICENSE">
     <img alt="License" src="https://img.shields.io/badge/License-Apache--2.0-4E94CE.svg">
   </a>
+  <a href="https://github.com/czg1225/PEAR-Go">
+    <img alt="Paper" src="https://img.shields.io/badge/Paper-arXiv-B31B1B.svg?logo=arxiv&logoColor=white">
+  </a>
   <a href="https://huggingface.co/Zigeng/PEAR-Go-27B-LIBERO">
-    <img alt="Model" src="https://img.shields.io/badge/HuggingFace-Model-FFB000.svg">
+    <img alt="Model" src="https://img.shields.io/badge/HuggingFace-Model-FFB000.svg?logo=huggingface&logoColor=white">
   </a>
   <a href="https://huggingface.co/datasets/Zigeng/LIBERO-Atomic">
-    <img alt="Dataset" src="https://img.shields.io/badge/HuggingFace-Dataset-FFB000.svg">
+    <img alt="Dataset" src="https://img.shields.io/badge/HuggingFace-Dataset-FFB000.svg?logo=huggingface&logoColor=white">
   </a>
 </p>
 
@@ -18,13 +21,19 @@
 
 </div>
 
+> **PEAR-Go: Learning to Use Robots Efficiently**  
+> [Zigeng Chen](https://czg1225.github.io/chenzigeng99/)\*, [Zhenxiong Tan](https://github.com/Yuanshi9815)\*, [Ruonan Yu](https://scholar.google.com/citations?user=UHP95egAAAAJ&hl=en)\*, [Xinchao Wang](https://sites.google.com/site/sitexinchaowang/)†  
+> National University of Singapore  
+> \* Equal contribution, † Corresponding author  
+> Paper: [arXiv](https://github.com/czg1225/PEAR-Go)
+
 ---
 
 <a id="updates"></a>
 
 ## ⭐ Updates
 
-- **[December 2026]**: Code, model and dataset are released.
+- **[December 2026]**: Paper, code, model and dataset are released.
 
 ---
 
@@ -348,8 +357,11 @@ release of PEAR.
 If our work helps yours, please give us a star ⭐ and cite us:
 
 ```bibtex
-@article{peargo,
+@article{chen2026peargo,
   title={PEAR-Go: Learning to Use Robots Efficiently},
-  year={2026}
+  author={Chen, Zigeng and Tan, Zhenxiong and Yu, Ruonan and Wang, Xinchao},
+  journal={arXiv preprint},
+  year={2026},
+  url={https://github.com/czg1225/PEAR-Go}
 }
 ```
