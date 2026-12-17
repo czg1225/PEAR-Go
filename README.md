@@ -45,9 +45,9 @@ https://github.com/user-attachments/assets/8c0f9200-e471-4f98-b29d-33727621a890
 
 ## 💪 Highlights
 
-- **Affordable training**: about 3,000 B200 GPU-hours from the base model to the final one. PEAR takes about 33,000
-  H100 GPU-hours.
-- **Short reasoning**: 78% fewer generated tokens per episode than PEAR on LIBERO, with higher success (76.5% against
+- **Efficient training**: over 80% lower training cost than PEAR. Going from the base model to the final one takes about
+  3,000 B200 GPU-hours, against about 33,000 H100 GPU-hours for PEAR.
+- **Concise reasoning**: 78% fewer generated tokens per episode than PEAR on LIBERO, with higher success (76.5% against
   73.4%).
 - **Short context**: an option at inference cuts the context per turn by another 42 to 69%, without retraining.
 - **Generalization**: trained on LIBERO only, it also beats PEAR on LIBERO-PRO, LIBERO-Plus and RoboLab-120.
