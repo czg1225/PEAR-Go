@@ -44,7 +44,7 @@ thinking_allowance:
 # trainer.save_freq 1
 keep_best:
   enable: false
-  window: 5
+  window: 1  # steps; 1: each step's own groups alone
 
 # The actor's update in this many chunks of the step's batch, a train_batch call each, whose gradients add up to one
 # optimizer step, every chunk's loss normalized by the whole batch's loss tokens (PearFSDPEngine.train_batch): the same

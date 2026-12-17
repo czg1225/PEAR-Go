@@ -250,7 +250,7 @@ class PearTrainer(SessionCapMixin, PPOTrainerSeparateAsync):
                     f"keep_best keeps the checkpoint before each save: trainer.save_freq 1, not "
                     f"{config.trainer.save_freq}"
                 )
-            self._best = BestWeights(int(keep_best.get("window") or 5))
+            self._best = BestWeights(int(keep_best.get("window") or 1))
         # the chunks the actor's update reads its batch in, a train_batch call each, one optimizer step over them all
         self._update_chunks = int(config.get("actor_update_chunks") or 1)
         if self._update_chunks < 1:

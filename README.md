@@ -212,7 +212,7 @@ bash examples/pear_go/train.sh stage2_short_tasks_8gpu
 bash examples/pear_go/export.sh stage2_short_tasks_8gpu
 
 bash examples/pear_go/train.sh stage3_all_tasks_8gpu
-bash examples/pear_go/export.sh stage3_all_tasks_8gpu      # the final model: $WORK_DIR/models/pear_go_stage3
+bash examples/pear_go/export.sh stage3_all_tasks_8gpu      # the best weights of the run: $WORK_DIR/models/pear_go_stage3
 ```
 
 **Two machines of 8 GPUs.** Use the `16gpu` configs, and start each stage on both machines:
@@ -222,8 +222,10 @@ bash examples/pear_go/train.sh stage1_atomic_16gpu                             #
 bash examples/pear_go/train.sh stage1_atomic_16gpu --join <first machine ip>   # on the second machine
 ```
 
-The scripts start and stop Ray themselves. A run saves a checkpoint after every step: after a stop or a crash, the same
-command resumes it. With a job scheduler, put the same commands in the job.
+The scripts start and stop Ray themselves. A run saves a checkpoint after every step and keeps the last two: after a
+stop or a crash, the same command resumes it. Stage 3 also keeps its best weights, those with the highest success rate
+on the training episodes of the step that follows, and `export.sh` takes them. With a job scheduler, put the same
+commands in the job.
 
 ### 3. Watch It
 

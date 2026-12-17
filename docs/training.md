@@ -33,7 +33,7 @@ Training is asynchronous. The vLLM replicas generate episodes all the time, and 
 | `progress.log` | One line every 10 seconds: the step, the episodes done, the success rate, the generation speed |
 | `train.log` | The log of the trainer, with the metrics of every step |
 | `metrics_*.jsonl`, `tensorboard/` | The same metrics as data |
-| `ckpt/` | The last two checkpoints, about 300 GB each, and with `KEEP_BEST=true` the best weights in `ckpt/best` |
+| `ckpt/` | The last two checkpoints, about 300 GB each, and with `KEEP_BEST=true` the best weights in `ckpt/best`, by the success rate of one step's training episodes (`keep_best.window`) |
 | `sim/` | The logs of the simulators and of the episodes |
 | `hydra/` | The full configuration of every launch |
 | `memory_*.log`, `ray_*.log` | The host memory and the Ray log of each machine |
