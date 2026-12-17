@@ -10,10 +10,10 @@
     <img alt="Paper" src="https://img.shields.io/badge/Paper-arXiv-B31B1B.svg?logo=arxiv&logoColor=white">
   </a>
   <a href="https://huggingface.co/Zigeng/PEAR-Go-27B-LIBERO">
-    <img alt="Model" src="https://img.shields.io/badge/HuggingFace-Model-FFB000.svg?logo=huggingface&logoColor=white">
+    <img alt="Model" src="https://img.shields.io/badge/HuggingFace-Model-FFB000.svg">
   </a>
   <a href="https://huggingface.co/datasets/Zigeng/LIBERO-Atomic">
-    <img alt="Dataset" src="https://img.shields.io/badge/HuggingFace-Dataset-FFB000.svg?logo=huggingface&logoColor=white">
+    <img alt="Dataset" src="https://img.shields.io/badge/HuggingFace-Dataset-FFB000.svg">
   </a>
 </p>
 
