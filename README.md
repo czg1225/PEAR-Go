@@ -14,6 +14,9 @@
   <a href="https://github.com/czg1225/PEAR-Go">
     <img alt="Paper" src="https://img.shields.io/badge/Paper-arXiv-B31B1B.svg?logo=arxiv&logoColor=white">
   </a>
+  <a href="https://czg1225.github.io/PEAR-Go-Project-Page/">
+    <img alt="Project Page" src="https://img.shields.io/badge/Project-Page-1F7883.svg?logo=githubpages&logoColor=white">
+  </a>
   <a href="https://huggingface.co/Zigeng/PEAR-Go-27B-LIBERO">
     <img alt="Model" src="https://img.shields.io/badge/HuggingFace-Model-FFB000.svg">
   </a>
