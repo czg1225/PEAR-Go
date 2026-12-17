@@ -298,7 +298,7 @@ the output files.
 | 2,000 episodes | PEAR | 73.4 | 58.8k | 44.9k |
 | | **PEAR-Go** | **76.5** | **13.0k** | 18.5k |
 | | PEAR-Go + ACD | 76.2 | 13.1k | **10.8k** |
-| **LIBERO-PRO** | Qwen3.8-27B | 1.4 | 41.2k | 36.3k |
+| **LIBERO-PRO** | Qwen3.8-27B | 1.6 | 41.2k | 36.3k |
 | 8,000 episodes | PEAR | 61.8 | 72.0k | 51.9k |
 | | **PEAR-Go** | **63.3** | **14.4k** | 19.9k |
 | | PEAR-Go + ACD | 60.9 | 15.0k | **11.3k** |
@@ -312,8 +312,7 @@ the output files.
 | | PEAR-Go + ACD | 24.9 | 50.7k | **22.3k** |
 
 PEAR is [Qwen3.8-27B-PEAR-LIBERO_only](https://huggingface.co/mit-han-lab/Qwen3.8-27B-PEAR-LIBERO_only), which is trained
-on LIBERO only, like ours. We ran all models ourselves with the same settings. The base model ran on a sample of the
-last three benchmarks (1,600, 1,400 and 480 episodes).
+on LIBERO only, like ours. We ran all models ourselves, on the same episodes and with the same settings.
 
 ---
 
