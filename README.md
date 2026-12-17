@@ -90,20 +90,8 @@ first. The demonstrations only provide the states where these tasks start. The m
 **2. Thinking Allowance Reward (TAR).** Every turn may think freely up to an allowance. Only the thinking beyond it makes
 a success worth less. The model learns to think briefly without losing success.
 
-<div align="center">
-  <img src="docs/assets/tar_method.png" width="95%" />
-  <br>
-  <em>The Thinking Allowance Reward discounts a success only for the thinking beyond the allowance of each turn.</em>
-</div>
-
 **3. Action-aware Context Dropping (ACD).** At inference, when the gripper closes or opens, a subtask is over. ACD then
 drops the thinking and the frames of that subtask and keeps every state and every action.
-
-<div align="center">
-  <img src="docs/assets/acd_method.png" width="95%" />
-  <br>
-  <em>Action-aware Context Dropping uses gripper actions as the boundaries for dropping context.</em>
-</div>
 
 ---
 
