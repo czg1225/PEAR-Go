@@ -22,8 +22,6 @@
   </a>
 </p>
 
-<p><strong>PEAR-Go is an efficient post-training framework for robot-use agents.</strong></p>
-
 </div>
 
 https://github.com/user-attachments/assets/8c0f9200-e471-4f98-b29d-33727621a890
