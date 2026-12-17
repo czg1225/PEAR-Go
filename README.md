@@ -56,7 +56,7 @@ https://github.com/user-attachments/assets/8c0f9200-e471-4f98-b29d-33727621a890
 <div align="center">
   <img src="docs/assets/atomic_tasks.png" width="95%" />
   <br>
-  <em>Atomic-Task Training splits a demonstration into short tasks that can be checked automatically.</em>
+  <em>Atomic-Task Training splits a demonstration trajectory into short tasks that can be verified automatically.</em>
 </div>
 
 ---
