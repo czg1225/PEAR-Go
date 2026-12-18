@@ -11,7 +11,7 @@
   <a href="LICENSE">
     <img alt="License" src="https://img.shields.io/badge/License-Apache--2.0-4E94CE.svg">
   </a>
-  <a href="https://github.com/czg1225/PEAR-Go">
+  <a href="https://arxiv.org/abs/2612.29072">
     <img alt="Paper" src="https://img.shields.io/badge/Paper-arXiv-B31B1B.svg?logo=arxiv&logoColor=white">
   </a>
   <a href="https://czg1225.github.io/PEAR-Go-Project-Page/">
@@ -40,6 +40,7 @@ https://github.com/user-attachments/assets/8c0f9200-e471-4f98-b29d-33727621a890
 
 ## ⭐ Updates
 
+- **[December 17, 2026]**: The paper is on [arXiv](https://arxiv.org/abs/2612.29072).
 - **[December 17, 2026]**: Code, model and dataset are available.
 
 ---
@@ -371,8 +372,8 @@ If our work helps yours, please give us a star ⭐ and cite us:
 @article{chen2026peargo,
   title={PEAR-Go: Learning to Use Robots Efficiently},
   author={Chen, Zigeng and Tan, Zhenxiong and Yu, Ruonan and Wang, Xinchao},
-  journal={arXiv preprint},
+  journal={arXiv preprint arXiv:2612.29072},
   year={2026},
-  url={https://github.com/czg1225/PEAR-Go}
+  url={https://arxiv.org/abs/2612.29072}
 }
 ```
