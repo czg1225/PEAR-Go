@@ -370,10 +370,9 @@ If our work helps yours, please give us a star ⭐ and cite us:
 
 ```bibtex
 @article{chen2026peargo,
-  title={PEAR-Go: Learning to Use Robots Efficiently},
-  author={Chen, Zigeng and Tan, Zhenxiong and Yu, Ruonan and Wang, Xinchao},
-  journal={arXiv preprint arXiv:2612.29072},
-  year={2026},
-  url={https://arxiv.org/abs/2612.29072}
+  title   = {{PEAR-Go: Learning to Use Robots Efficiently}},
+  author  = {Chen, Zigeng and Tan, Zhenxiong and Yu, Ruonan and Wang, Xinchao},
+  journal = {arXiv preprint arXiv:2612.29072},
+  year    = {2026}
 }
 ```
